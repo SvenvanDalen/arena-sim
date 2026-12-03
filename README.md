@@ -10,6 +10,19 @@ Nodig: [Rust](https://rustup.rs) op Windows.
 cargo run --release
 ```
 
+## In de browser
+
+Elke push naar `main` test, bouwt de WebAssembly-versie en publiceert die met GitHub Pages (`.github/workflows/pages.yml`).
+
+Zelf bouwen (nodig: Python en `rustup target add wasm32-unknown-unknown`):
+
+```
+python web/bouw.py
+python -m http.server --directory dist
+```
+
+Open daarna <http://localhost:8000>.
+
 ## Bediening
 
 ### Opzet (voor de start)

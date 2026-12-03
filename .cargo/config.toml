@@ -1,0 +1,3 @@
+# Sinds Rust 1.96 weigert de wasm-linker onbekende symbolen; deze komen uit de JavaScript-plugins.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=--allow-undefined"]

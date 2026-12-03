@@ -1,0 +1,37 @@
+name: Test, bouw en publiceer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo test --locked --lib
+      - run: python3 web/bouw.py
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+      # Een net geupload artefact is niet altijd meteen vindbaar; deploy-pages probeert dat niet opnieuw.
+      - name: Wacht tot het artefact vindbaar is
+        run: sleep 15
+      - id: deployment
+        uses: actions/deploy-pages@v5
