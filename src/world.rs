@@ -31,6 +31,8 @@ pub struct World {
     pub items: Vec<(Pos, Item)>,
     pub tick: u32,
     pub log: Vec<String>,
+    /// Brandende tegels met het aantal resterende ticks.
+    pub fires: Vec<(Pos, u8)>,
     pub(crate) rng: Rng,
 }
 
@@ -68,7 +70,7 @@ impl World {
                 }
             })
             .collect();
-        let mut world = World { arena, tributes, items: Vec::new(), tick: 0, log: Vec::new(), rng };
+        let mut world = World { arena, tributes, items: Vec::new(), tick: 0, log: Vec::new(), fires: Vec::new(), rng };
         for _ in 0..supplies {
             let p = land[world.rng.below(land.len() as u32) as usize];
             let item = world.random_item();
@@ -113,6 +115,9 @@ impl World {
     pub fn paint(&mut self, p: Pos, t: Tile) {
         if self.arena.get(p).is_none() {
             return;
+        }
+        if t != Tile::Bos {
+            self.fires.retain(|(q, _)| *q != p);
         }
         if !t.passable() {
             if self.arena.is_passable(p) && self.arena.passable_count() == 1 {

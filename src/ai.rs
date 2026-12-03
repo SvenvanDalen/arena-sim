@@ -27,7 +27,7 @@ impl World {
             let t = &mut self.tributes[i];
             t.hunger = (t.hunger + 1).min(100);
             t.thirst = (t.thirst + 2).min(100);
-            if !self.encounter(i) {
+            if !self.flee_fire(i) && !self.encounter(i) {
                 self.travel(i);
             }
             self.use_surroundings(i);
@@ -38,6 +38,7 @@ impl World {
                 self.suffer(i);
             }
         }
+        self.burn();
         self.tick += 1;
     }
 
@@ -98,7 +99,7 @@ impl World {
         let away = here
             .neighbors()
             .into_iter()
-            .filter(|&n| self.arena.is_passable(n) && n.dist(threat) > here.dist(threat))
+            .filter(|&n| self.arena.is_passable(n) && !self.burning(n) && n.dist(threat) > here.dist(threat))
             .max_by_key(|&n| n.dist(threat));
         if let Some(n) = away {
             self.tributes[i].pos = n;
@@ -211,11 +212,14 @@ impl World {
             t.hunger = (t.hunger - 40).max(0);
         }
         let closing = if self.tick >= CLOSING { 1 + (self.tick - CLOSING) as i32 / 48 } else { 0 };
+        let fire = self.fire_damage(self.tributes[i].pos);
         let t = &mut self.tributes[i];
         let (thirsty, starving) = (t.thirst >= 100, t.hunger >= 100);
-        t.hp -= 3 * (thirsty as i32 + starving as i32) + closing;
+        t.hp -= 3 * (thirsty as i32 + starving as i32) + closing + fire;
         if !t.alive() {
-            let cause = if thirsty {
+            let cause = if fire > 0 {
+                "komt om in de bosbrand"
+            } else if thirsty {
                 "bezwijkt van de dorst"
             } else if starving {
                 "bezwijkt van de honger"
