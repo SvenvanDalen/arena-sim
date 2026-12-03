@@ -17,6 +17,13 @@ impl Default for Settings {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Bezig,
+    Winnaar(usize),
+    GeenWinnaar,
+}
+
 #[derive(Clone)]
 pub struct World {
     pub arena: Arena,
@@ -83,6 +90,15 @@ impl World {
 
     pub fn living(&self) -> usize {
         self.tributes.iter().filter(|t| t.alive()).count()
+    }
+
+    pub fn outcome(&self) -> Outcome {
+        let mut alive = (0..self.tributes.len()).filter(|&i| self.tributes[i].alive());
+        match (alive.next(), alive.next()) {
+            (None, _) => Outcome::GeenWinnaar,
+            (Some(i), None) => Outcome::Winnaar(i),
+            _ => Outcome::Bezig,
+        }
     }
 
     pub fn rename(&mut self, i: usize, name: &str) {
