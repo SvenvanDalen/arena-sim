@@ -3,6 +3,7 @@
 use crate::anim::{Anim, Figure, HIT_SECONDS};
 use crate::sprites::{self, SIZE};
 use arena_sim::arena::{Pos, Tile};
+use arena_sim::gm::Weather;
 use arena_sim::tribute::{Item, Tribute, Weapon};
 use arena_sim::world::{Outcome, World};
 use macroquad::prelude::*;
@@ -102,6 +103,14 @@ impl Renderer {
         let time = get_time();
         self.terrain(world, view, time);
 
+        let (hx, hy) = view.corner(world.horn);
+        self.sprite(sprites::HOORN, hx - s * 0.4, hy - s * 0.6, (s * 1.8).round(), WHITE, false);
+
+        for &(p, _) in &world.traps {
+            let (x, y) = view.corner(p);
+            self.sprite(sprites::VAL, x, y, s, WHITE, false);
+        }
+
         for &(p, item) in &world.items {
             let (x, y) = view.corner(p);
             draw_ellipse(x + s * 0.5, y + s * 0.82, s * 0.28, s * 0.09, 0.0, SHADOW);
@@ -127,18 +136,31 @@ impl Renderer {
         // Wie lager staat, staat vooraan.
         living.sort_by(|a, b| a.2.y.total_cmp(&b.2.y));
 
+        let half = vec2(s / 2.0, s * 0.7);
         for &(i, t, f) in &living {
-            if let Some((other, g)) = t.ally.filter(|&a| a > i).and_then(|a| anim.figure(a).map(|g| (a, g))) {
-                if world.tributes[other].alive() {
-                    let half = vec2(s / 2.0, s * 0.7);
+            // Eén lijn naar de volgende uit het bondje, en een roze lijn tussen geliefden.
+            let next = living.iter().filter(|o| o.0 > i && world.allied(i, o.0)).min_by_key(|o| o.0);
+            let lover = living.iter().find(|o| o.0 > i && t.lover == Some(o.0));
+            for (other, color) in [(next, Color::new(1.0, 1.0, 1.0, 0.4)), (lover, Color::new(1.0, 0.4, 0.65, 0.9))] {
+                if let Some(&(_, _, g)) = other {
                     let (a, b) = (view.between(f) + half, view.between(g) + half);
-                    draw_line(a.x, a.y, b.x, b.y, 2.0, Color::new(1.0, 1.0, 1.0, 0.45));
+                    draw_line(a.x, a.y, b.x, b.y, 2.0, color);
                 }
             }
         }
         for &(i, t, f) in &living {
             self.tribute(view, i, t, f, time);
         }
+
+        for m in &world.mutts {
+            let (x, y) = view.corner(m.pos);
+            let size = (s * 1.3).round();
+            draw_ellipse(x + s * 0.5, y + s * 0.9, s * 0.42, s * 0.12, 0.0, SHADOW);
+            let frame = (time * 6.0) as usize % sprites::BEEST_N;
+            self.sprite(sprites::BEEST + frame, x + (s - size) / 2.0, y + s - size, size, WHITE, false);
+        }
+
+        sky(world, view, time);
 
         // Schade zweeft omhoog, ook boven wie net gevallen is.
         for i in 0..world.tributes.len() {
@@ -149,10 +171,37 @@ impl Renderer {
             }
         }
 
+        self.portraits(world, width);
+
         match world.outcome() {
             Outcome::Bezig => {}
+            Outcome::Duo(i, j) => banner(
+                &format!("Winnaars: {} en {}", world.tributes[i].name, world.tributes[j].name),
+                width,
+            ),
             Outcome::Winnaar(i) => banner(&format!("Winnaar: {}", world.tributes[i].name), width),
             Outcome::GeenWinnaar => banner("Geen winnaar", width),
+        }
+    }
+
+    /// De gevallenen van de dag, boven in beeld.
+    fn portraits(&self, world: &World, width: f32) {
+        if world.sky.is_empty() {
+            return;
+        }
+        let per_row = ((width - 40.0) / 84.0).max(1.0) as usize;
+        for (row, group) in world.sky.chunks(per_row).enumerate() {
+            let left = (width - group.len() as f32 * 84.0) / 2.0;
+            let top = 8.0 + row as f32 * 92.0;
+            for (k, &i) in group.iter().enumerate() {
+                let x = (left + k as f32 * 84.0).round();
+                draw_rectangle(x + 3.0, top, 78.0, 86.0, Color::new(0.02, 0.03, 0.1, 0.8));
+                let ghost = Color::new(0.75, 0.88, 1.0, 0.9);
+                self.sprite(sprites::POP + (i % sprites::POPPEN) * 2, x + 18.0, top + 2.0, 48.0, ghost, false);
+                let t = &world.tributes[i];
+                outlined(vec2(x + 42.0, top + 60.0), 18.0, &t.name, WHITE);
+                outlined(vec2(x + 42.0, top + 76.0), 16.0, &format!("district {}", t.district), SKYBLUE);
+            }
         }
     }
 
@@ -204,7 +253,10 @@ impl Renderer {
 
         let frame = if f.walking { (time * 8.0) as usize % 2 } else { 0 };
         let flash = f.hit.is_some_and(|(_, left)| left > HIT_SECONDS - 0.25);
-        let tint = if flash { Color::new(1.0, 0.35, 0.3, 1.0) } else { WHITE };
+        let mut tint = if flash { Color::new(1.0, 0.35, 0.3, 1.0) } else { WHITE };
+        if t.asleep {
+            tint.a = 0.65;
+        }
         self.sprite(sprites::POP + (i % sprites::POPPEN) * 2 + frame, x, y, size, tint, f.left);
         if let Some(w) = t.weapon {
             let held = size * 0.7;
@@ -217,6 +269,14 @@ impl Renderer {
         draw_rectangle(bar_x - 1.0, y - bar_h - 1.0, bar_w + 2.0, bar_h + 2.0, Color::new(0.0, 0.0, 0.0, 0.75));
         let bar = if health > 0.3 { GREEN } else { RED };
         draw_rectangle(bar_x, y - bar_h, bar_w * health, bar_h, bar);
+
+        if t.wounded {
+            draw_circle(bar_x + bar_w + bar_h, y - bar_h / 2.0, bar_h.max(3.0), Color::from_rgba(150, 70, 190, 255));
+        }
+        if t.asleep {
+            let bob = (time * 2.0 + i as f64).sin() as f32 * s * 0.08;
+            outlined(vec2(at.x + s * 0.85, y - s * 0.25 + bob), s * 0.6, "z", SKYBLUE);
+        }
 
         if s >= 20.0 {
             name_tag(vec2(at.x + s / 2.0, at.y + s * 1.2), s * 0.6, &t.name);
@@ -234,6 +294,32 @@ fn item_sprite(item: Item) -> usize {
         Item::Wapen(Weapon::Mes) => sprites::MES,
         Item::Wapen(Weapon::Speer) => sprites::SPEER,
         Item::Wapen(Weapon::Boog) => sprites::BOOG,
+        Item::Wapen(Weapon::Bijl) => sprites::BIJL,
+        Item::Wapen(Weapon::Drietand) => sprites::DRIETAND,
+        Item::Wapen(Weapon::Zwaard) => sprites::ZWAARD,
+    }
+}
+
+/// Nacht en weer als een waas over de kaart.
+fn sky(world: &World, view: View, time: f64) {
+    let (w, h) = (world.arena.w as f32 * view.size, world.arena.h as f32 * view.size);
+    let wash = |c: Color| draw_rectangle(view.x, view.y, w, h, c);
+    if world.night() {
+        wash(Color::new(0.03, 0.05, 0.2, 0.42));
+    }
+    match world.weather {
+        Weather::Helder => {}
+        Weather::Hitte => wash(Color::new(1.0, 0.55, 0.1, 0.14)),
+        Weather::Vorst => wash(Color::new(0.85, 0.93, 1.0, 0.22)),
+        Weather::Regen => {
+            wash(Color::new(0.2, 0.3, 0.45, 0.2));
+            for k in 0..140 {
+                let x = view.x + (k as f32 * 0.618_034).fract() * w;
+                let fall = (time * 1.4 + k as f64 * 0.377).fract() as f32;
+                let y = view.y + fall * (h - 10.0);
+                draw_line(x, y, x - 3.0, y + 9.0, 1.0, Color::new(0.75, 0.85, 1.0, 0.55));
+            }
+        }
     }
 }
 

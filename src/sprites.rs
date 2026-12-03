@@ -23,8 +23,15 @@ pub const GRAF: usize = 20;
 pub const VLAM: usize = 21;
 pub const VLAM_N: usize = 2;
 pub const ROOK: usize = 23;
+pub const BIJL: usize = 24;
+pub const DRIETAND: usize = 25;
+pub const ZWAARD: usize = 26;
+pub const HOORN: usize = 27;
+pub const BEEST: usize = 28;
+pub const BEEST_N: usize = 2;
+pub const VAL: usize = 30;
 /// Eerste deelnemersprite; per deelnemer twee loopbeelden.
-pub const POP: usize = 24;
+pub const POP: usize = 31;
 pub const POPPEN: usize = 24;
 pub const COUNT: usize = POP + 2 * POPPEN;
 
@@ -88,6 +95,9 @@ pub fn all(color: impl Fn(usize) -> (u8, u8, u8)) -> Vec<Vec<u8>> {
     }
     sprites.extend(VLAMMEN.iter().map(|art| rgba(art, DINGEN)));
     sprites.push(rgba(&ROOK_ART, DINGEN));
+    for art in [&BIJL_ART, &DRIETAND_ART, &ZWAARD_ART, &HOORN_ART, &BEEST_ART[0], &BEEST_ART[1], &VAL_ART] {
+        sprites.push(rgba(art, DINGEN));
+    }
     for i in 0..POPPEN {
         sprites.extend((0..2).map(|frame| tribute(i, frame, color(i))));
     }
@@ -526,6 +536,140 @@ const ROOK_ART: [&str; 16] = [
     "................",
 ];
 
+const BIJL_ART: [&str; 16] = [
+    "................",
+    "........ooo.....",
+    ".......ozzwo....",
+    "......ozzzzwo...",
+    "......ozzzzzo...",
+    ".......oZzkzzo..",
+    "........okKZZo..",
+    ".......okKooo...",
+    "......okKo......",
+    ".....okKo.......",
+    "....okKo........",
+    "...okKo.........",
+    "..okKo..........",
+    "..oko...........",
+    "...o............",
+    "................",
+];
+
+const DRIETAND_ART: [&str; 16] = [
+    "..........o...o.",
+    ".........oyo.oyo",
+    ".........oyooyfo",
+    "......o..oyoyfo.",
+    ".....oyooyfyfo..",
+    "......oyyyyfo...",
+    ".......ooyfyo...",
+    ".......okKoofo..",
+    "......okKo..o...",
+    ".....okKo.......",
+    "....okKo........",
+    "...okKo.........",
+    "..okKo..........",
+    ".okKo...........",
+    ".oko............",
+    "..o.............",
+];
+
+const ZWAARD_ART: [&str; 16] = [
+    ".............ooo",
+    "............owzo",
+    "...........owzZo",
+    "..........owzZo.",
+    ".........owzZo..",
+    "........owzZo...",
+    ".......owzZo....",
+    "..oo..owzZo.....",
+    "..oyoowzZo......",
+    "...oyyzZo.......",
+    "....oyyo........",
+    "....okyyo.......",
+    "...okkooyo......",
+    "..oyko..oo......",
+    "..oyyo..........",
+    "...oo...........",
+];
+
+const HOORN_ART: [&str; 16] = [
+    "................",
+    "..ooo...........",
+    "..oyyo..........",
+    "...oyfo.........",
+    "...oyyfoooo.....",
+    "....oyyyyyyoo...",
+    "....oyfyyyyyyo..",
+    ".....oyfyyyoooo.",
+    ".....oyyfyokkkko",
+    "......oyyfokrgko",
+    ".......oyyokgrko",
+    "........ooyokkko",
+    "..........ooooo.",
+    "...orro.ogo.orro",
+    "....oo...o...oo.",
+    "................",
+];
+
+const BEEST_ART: [[&str; 16]; BEEST_N] = [
+    [
+        "................",
+        "................",
+        "................",
+        "..........o...o.",
+        ".........oZo.oZo",
+        ".........oZZoZZo",
+        "..o......oZrZrZo",
+        ".oZo.oooooZZZZZo",
+        ".oZooZZZZZZowowo",
+        "..oZZZZZZZZZooo.",
+        "...oZZZZZZZZo...",
+        "...oZqZZZZqZo...",
+        "...oZo.ooo.oZo..",
+        "..oZo.......oZo.",
+        "..oo.........oo.",
+        "................",
+    ],
+    [
+        "................",
+        "................",
+        "................",
+        "..........o...o.",
+        ".........oZo.oZo",
+        "..o......oZZoZZo",
+        ".oZo.....oZrZrZo",
+        ".oZo.oooooZZZZZo",
+        "..oooZZZZZZooooo",
+        "...oZZZZZZZZowo.",
+        "...oZZZZZZZZooo.",
+        "...oZqZZZZqZo...",
+        "....oZo..oZo....",
+        "....oZo..oZo....",
+        "....oo...oo.....",
+        "................",
+    ],
+];
+
+const VAL_ART: [&str; 16] = [
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "................",
+    "...o..o..o..o...",
+    "..ozo.ozo.ozo...",
+    "..oZZoZZZoZZZo..",
+    "...okkkkkkkkko..",
+    "....ooooooooo...",
+    "................",
+    "................",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -565,7 +709,7 @@ mod tests {
     #[test]
     fn varianten_verschillen() {
         let sprites = all(color);
-        for (first, n) in [(GRAS, GRAS_N), (BOS, BOS_N), (BERG, BERG_N), (WATER, WATER_N), (OEVER, 4), (VLAM, VLAM_N)] {
+        for (first, n) in [(GRAS, GRAS_N), (BOS, BOS_N), (BERG, BERG_N), (WATER, WATER_N), (OEVER, 4), (VLAM, VLAM_N), (BEEST, BEEST_N)] {
             for a in first..first + n {
                 for b in a + 1..first + n {
                     assert_ne!(sprites[a], sprites[b], "{a} en {b}");

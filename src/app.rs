@@ -1,6 +1,7 @@
 //! Toestand van het scherm: opzetfase, lopende wedstrijd en bediening. Zonder tekenwerk.
 
 use arena_sim::arena::{Arena, Pos, Tile};
+use arena_sim::gm::Weather;
 use arena_sim::rng::Rng;
 use arena_sim::tribute::default_names;
 use arena_sim::world::{Settings, World};
@@ -13,6 +14,8 @@ pub enum Tool {
     Tegel(Tile),
     Pakket,
     Brand,
+    Beest,
+    Sponsor,
 }
 
 pub struct App {
@@ -110,7 +113,9 @@ impl App {
             let name = t.name.trim();
             t.name = if name.is_empty() { names[i].to_string() } else { name.to_string() };
         }
-        self.running = Some(self.preview.clone());
+        let mut world = self.preview.clone();
+        world.begin();
+        self.running = Some(world);
         self.paused = false;
         self.speed = 1;
         self.pending = 0.0;
@@ -119,7 +124,7 @@ impl App {
     /// Terug naar de opzet van vóór de wedstrijd.
     pub fn reset(&mut self) {
         self.running = None;
-        if matches!(self.tool, Tool::Pakket | Tool::Brand) {
+        if !matches!(self.tool, Tool::Tegel(_)) {
             self.tool = Tool::Tegel(Tile::Bos);
         }
     }
@@ -142,7 +147,33 @@ impl App {
             (Tool::Brand, Some(world)) if pressed => {
                 world.start_fire(p);
             }
+            (Tool::Beest, Some(world)) if pressed => {
+                world.release_mutt(p);
+            }
+            (Tool::Sponsor, Some(world)) if pressed => {
+                if let Some(i) = world.tributes.iter().position(|t| t.alive() && t.pos == p) {
+                    world.sponsor(i);
+                }
+            }
             _ => {}
+        }
+    }
+
+    pub fn sponsor(&mut self, i: usize) {
+        if let Some(world) = self.running.as_mut() {
+            world.sponsor(i);
+        }
+    }
+
+    pub fn feast(&mut self) {
+        if let Some(world) = self.running.as_mut() {
+            world.feast();
+        }
+    }
+
+    pub fn set_weather(&mut self, weather: Weather) {
+        if let Some(world) = self.running.as_mut() {
+            world.set_weather(weather);
         }
     }
 
@@ -222,7 +253,7 @@ mod tests {
         app.start();
         assert!(!app.is_running());
         app.tool = Tool::Tegel(Tile::Veld);
-        for x in 0..20 {
+        for x in 0..app.settings.tributes as i32 {
             app.apply(Pos { x, y: 0 }, true);
         }
         assert_eq!(app.error, None);
@@ -244,6 +275,25 @@ mod tests {
         assert!(!app.is_running());
         assert_eq!(app.world().tick, 0);
         assert!(app.world().log.is_empty());
+    }
+
+    #[test]
+    fn spelmaker_stuurt_sponsorgift_beest_en_weer() {
+        let mut app = App::new();
+        app.feast();
+        assert!(app.world().log.is_empty(), "niets in de opzet");
+        app.start();
+        let p = app.world().tributes[0].pos;
+        for tool in [Tool::Sponsor, Tool::Beest] {
+            app.tool = tool;
+            app.apply(p, true);
+        }
+        assert!(app.world().log.iter().any(|l| l.contains("parachute")));
+        assert_eq!(app.world().mutts.len(), 1);
+        app.set_weather(Weather::Vorst);
+        assert_eq!(app.world().weather, Weather::Vorst);
+        app.reset();
+        assert_eq!(app.tool, Tool::Tegel(Tile::Bos));
     }
 
     #[test]
