@@ -146,6 +146,11 @@ impl App {
         }
     }
 
+    /// Duur van één tick in seconden bij de gekozen snelheid.
+    pub fn tick_seconds(&self) -> f32 {
+        1.0 / (TICKS_PER_SECOND * self.speed as f32)
+    }
+
     pub fn update(&mut self, seconds: f32) {
         let Some(world) = self.running.as_mut() else { return };
         if self.paused {
@@ -258,6 +263,14 @@ mod tests {
         app.speed = 16;
         app.update(0.25);
         assert_eq!(app.world().tick, 20);
+    }
+
+    #[test]
+    fn tickduur_volgt_de_snelheid() {
+        let mut app = App::new();
+        assert_eq!(app.tick_seconds(), 0.25);
+        app.speed = 16;
+        assert_eq!(app.tick_seconds(), 0.015625);
     }
 
     #[test]

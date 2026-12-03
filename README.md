@@ -48,9 +48,12 @@ Open daarna <http://localhost:8000>.
 
 ## Op de kaart
 
-- Gekleurde rondjes zijn deelnemers, met hun beginletter en een levensbalk. Een witte rand betekent: gewapend.
+Alles is pixelart, in de code getekend (`src/sprites.rs`).
+
+- Deelnemers zijn poppetjes met een eigen kleur tuniek, een levensbalk en (bij een ruim genoeg getekende kaart) hun naam. Wie gewapend is, houdt het wapen vast.
+- Een klap kleurt het poppetje even rood en toont de schade. Wie valt, laat een grafsteen achter.
 - Een lijn tussen twee deelnemers is een bondje.
-- Oranje rondje: eten. Blauw rondje: water. Rood kruis: medicijn. Donker vierkantje: wapen (m = mes, s = speer, b = boog).
+- Appel: eten. Fles: water. EHBO-koffer: medicijn. Mes, speer en boog liggen er als zichzelf.
 
 Bij dezelfde seed, instellingen en ingrepen op dezelfde momenten verloopt een wedstrijd hetzelfde.
 

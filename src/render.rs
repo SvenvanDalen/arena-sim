@@ -1,5 +1,7 @@
-//! Tekent de arena met eenvoudige vormen.
+//! Tekent de arena in pixelart.
 
+use crate::anim::{Anim, Figure, HIT_SECONDS};
+use crate::sprites::{self, SIZE};
 use arena_sim::arena::{Pos, Tile};
 use arena_sim::tribute::{Item, Tribute, Weapon};
 use arena_sim::world::{Outcome, World};
@@ -18,7 +20,9 @@ impl View {
         const MARGIN: f32 = 12.0;
         let (w, h) = (world.arena.w as f32, world.arena.h as f32);
         let size = ((width - 2.0 * MARGIN) / w).min((height - 2.0 * MARGIN) / h).max(1.0);
-        View { x: (width - w * size) / 2.0, y: (height - h * size) / 2.0, size }
+        // Hele pixels, anders ontstaan er naden en ongelijke pixels.
+        let size = size.floor();
+        View { x: ((width - w * size) / 2.0).round(), y: ((height - h * size) / 2.0).round(), size }
     }
 
     pub fn tile_at(&self, world: &World, x: f32, y: f32) -> Option<Pos> {
@@ -33,9 +37,9 @@ impl View {
         (self.x + p.x as f32 * self.size, self.y + p.y as f32 * self.size)
     }
 
-    fn center(&self, p: Pos) -> Vec2 {
-        let (x, y) = self.corner(p);
-        vec2(x + self.size / 2.0, y + self.size / 2.0)
+    /// Linkerbovenhoek op een tussenpositie, op hele schermpixels.
+    fn between(&self, f: Figure) -> Vec2 {
+        vec2((self.x + f.x * self.size).round(), (self.y + f.y * self.size).round())
     }
 }
 
@@ -64,102 +68,194 @@ pub fn tribute_color(i: usize) -> (u8, u8, u8) {
     (pastel(r), pastel(g), pastel(b))
 }
 
-pub fn draw(world: &World, view: View, width: f32) {
-    let s = view.size;
-    for p in world.arena.positions() {
-        let Some(tile) = world.arena.get(p) else { continue };
-        let (x, y) = view.corner(p);
-        draw_rectangle(x, y, s + 0.5, s + 0.5, tile_color(tile));
-        let c = view.center(p);
-        match tile {
-            Tile::Bos => draw_triangle(
-                vec2(c.x, c.y - s * 0.32),
-                vec2(c.x - s * 0.28, c.y + s * 0.28),
-                vec2(c.x + s * 0.28, c.y + s * 0.28),
-                Color::from_rgba(34, 78, 44, 255),
-            ),
-            Tile::Berg => draw_triangle(
-                vec2(c.x, c.y - s * 0.38),
-                vec2(c.x - s * 0.42, c.y + s * 0.34),
-                vec2(c.x + s * 0.42, c.y + s * 0.34),
-                Color::from_rgba(170, 162, 154, 255),
-            ),
-            Tile::Water => draw_line(c.x - s * 0.25, c.y, c.x + s * 0.25, c.y, 1.0, Color::from_rgba(140, 190, 235, 255)),
-            Tile::Veld => {}
+/// Alle sprites in één textuur.
+pub struct Renderer {
+    atlas: Texture2D,
+}
+
+impl Renderer {
+    pub fn new() -> Renderer {
+        let (w, h, bytes) = sprites::atlas(&sprites::all(tribute_color));
+        let atlas = Texture2D::from_rgba8(w as u16, h as u16, &bytes);
+        atlas.set_filter(FilterMode::Nearest);
+        Renderer { atlas }
+    }
+
+    fn sprite(&self, i: usize, x: f32, y: f32, size: f32, tint: Color, flip: bool) {
+        let (cx, cy) = sprites::cell(i);
+        draw_texture_ex(
+            &self.atlas,
+            x,
+            y,
+            tint,
+            DrawTextureParams {
+                dest_size: Some(vec2(size, size)),
+                source: Some(Rect::new(cx as f32, cy as f32, SIZE as f32, SIZE as f32)),
+                flip_x: flip,
+                ..Default::default()
+            },
+        );
+    }
+
+    pub fn draw(&self, world: &World, anim: &Anim, view: View, width: f32) {
+        let s = view.size;
+        let time = get_time();
+        self.terrain(world, view, time);
+
+        for &(p, item) in &world.items {
+            let (x, y) = view.corner(p);
+            draw_ellipse(x + s * 0.5, y + s * 0.82, s * 0.28, s * 0.09, 0.0, SHADOW);
+            self.sprite(item_sprite(item), x, y, s, WHITE, false);
+        }
+
+        for t in world.tributes.iter().filter(|t| !t.alive()) {
+            let (x, y) = view.corner(t.pos);
+            self.sprite(sprites::GRAF, x, y, s, WHITE, false);
+        }
+
+        for &(p, _) in &world.fires {
+            self.fire(view, p, time);
+        }
+
+        let mut living: Vec<(usize, &Tribute, Figure)> = world
+            .tributes
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.alive())
+            .filter_map(|(i, t)| anim.figure(i).map(|f| (i, t, f)))
+            .collect();
+        // Wie lager staat, staat vooraan.
+        living.sort_by(|a, b| a.2.y.total_cmp(&b.2.y));
+
+        for &(i, t, f) in &living {
+            if let Some((other, g)) = t.ally.filter(|&a| a > i).and_then(|a| anim.figure(a).map(|g| (a, g))) {
+                if world.tributes[other].alive() {
+                    let half = vec2(s / 2.0, s * 0.7);
+                    let (a, b) = (view.between(f) + half, view.between(g) + half);
+                    draw_line(a.x, a.y, b.x, b.y, 2.0, Color::new(1.0, 1.0, 1.0, 0.45));
+                }
+            }
+        }
+        for &(i, t, f) in &living {
+            self.tribute(view, i, t, f, time);
+        }
+
+        // Schade zweeft omhoog, ook boven wie net gevallen is.
+        for i in 0..world.tributes.len() {
+            if let Some((f, (lost, left))) = anim.figure(i).and_then(|f| f.hit.map(|hit| (f, hit))) {
+                let rise = (1.0 - left / HIT_SECONDS) * s * 0.6;
+                let at = view.between(f) + vec2(s / 2.0, -s * 0.35 - rise);
+                outlined(at, s * 0.7, &format!("-{lost}"), Color::from_rgba(255, 90, 70, 255));
+            }
+        }
+
+        match world.outcome() {
+            Outcome::Bezig => {}
+            Outcome::Winnaar(i) => banner(&format!("Winnaar: {}", world.tributes[i].name), width),
+            Outcome::GeenWinnaar => banner("Geen winnaar", width),
         }
     }
 
-    for &(p, item) in &world.items {
-        draw_item(view.center(p), s, item);
-    }
-
-    for &(p, _) in &world.fires {
-        let (x, y) = view.corner(p);
-        let flicker = ((get_time() * 9.0 + (p.x * 3 + p.y * 7) as f64).sin() * 0.5 + 0.5) as f32;
-        draw_rectangle(x, y, s, s, Color::new(0.95, 0.25 + 0.3 * flicker, 0.05, 0.85));
-        let c = view.center(p);
-        draw_circle(c.x, c.y, s * (0.15 + 0.1 * flicker), YELLOW);
-    }
-
-    for (i, t) in world.tributes.iter().enumerate().filter(|(_, t)| t.alive()) {
-        if let Some(other) = t.ally.filter(|&a| a > i) {
-            let (a, b) = (view.center(t.pos), view.center(world.tributes[other].pos));
-            draw_line(a.x, a.y, b.x, b.y, 2.0, Color::new(1.0, 1.0, 1.0, 0.45));
+    fn terrain(&self, world: &World, view: View, time: f64) {
+        let s = view.size;
+        for p in world.arena.positions() {
+            let Some(tile) = world.arena.get(p) else { continue };
+            let (x, y) = view.corner(p);
+            let hash = (p.x.wrapping_mul(73) ^ p.y.wrapping_mul(151) ^ (p.x * p.y).wrapping_mul(31)).unsigned_abs() as usize;
+            let sprite = match tile {
+                Tile::Veld => sprites::GRAS + [0, 1, 2, 0, 1, 2, 0, 3][hash % 8],
+                Tile::Bos => sprites::BOS + hash % sprites::BOS_N,
+                Tile::Berg => sprites::BERG + hash % sprites::BERG_N,
+                Tile::Water => sprites::WATER + ((time * 1.6) as usize + (p.x + p.y) as usize / 3) % sprites::WATER_N,
+            };
+            self.sprite(sprite, x, y, s, WHITE, false);
+            if tile == Tile::Water {
+                // Volgorde van de oevers: boven, rechts, onder, links.
+                for (side, (dx, dy)) in [(0, -1), (1, 0), (0, 1), (-1, 0)].into_iter().enumerate() {
+                    let next = world.arena.get(Pos { x: p.x + dx, y: p.y + dy });
+                    if next.is_some_and(|t| t != Tile::Water) {
+                        self.sprite(sprites::OEVER + side, x, y, s, WHITE, false);
+                    }
+                }
+            }
         }
     }
-    for (i, t) in world.tributes.iter().enumerate().filter(|(_, t)| t.alive()) {
-        draw_tribute(view.center(t.pos), s, i, t);
+
+    fn fire(&self, view: View, p: Pos, time: f64) {
+        let s = view.size;
+        let (x, y) = view.corner(p);
+        let phase = (p.x * 3 + p.y * 7) as f64;
+        let glow = ((time * 9.0 + phase).sin() * 0.5 + 0.5) as f32;
+        draw_rectangle(x, y, s, s, Color::new(0.9, 0.3 + 0.2 * glow, 0.05, 0.4));
+        let frame = (time * 7.0 + phase) as usize % sprites::VLAM_N;
+        self.sprite(sprites::VLAM + frame, x, y, s, WHITE, false);
+        let rise = (time * 0.7 + phase * 0.13).fract() as f32;
+        let fade = Color::new(1.0, 1.0, 1.0, 1.0 - rise);
+        let drift = (rise * 6.0).sin() * s * 0.12;
+        self.sprite(sprites::ROOK, x + drift, y - s * (0.3 + 0.9 * rise), s * (0.7 + 0.5 * rise), fade, false);
     }
 
-    match world.outcome() {
-        Outcome::Bezig => {}
-        Outcome::Winnaar(i) => banner(&format!("Winnaar: {}", world.tributes[i].name), width),
-        Outcome::GeenWinnaar => banner("Geen winnaar", width),
+    fn tribute(&self, view: View, i: usize, t: &Tribute, f: Figure, time: f64) {
+        let s = view.size;
+        let at = view.between(f);
+        let size = (s * 1.15).round();
+        let (x, y) = (at.x + (s - size) / 2.0, at.y + s - size);
+        draw_ellipse(at.x + s * 0.5, at.y + s * 0.95, s * 0.36, s * 0.11, 0.0, SHADOW);
+
+        let frame = if f.walking { (time * 8.0) as usize % 2 } else { 0 };
+        let flash = f.hit.is_some_and(|(_, left)| left > HIT_SECONDS - 0.25);
+        let tint = if flash { Color::new(1.0, 0.35, 0.3, 1.0) } else { WHITE };
+        self.sprite(sprites::POP + (i % sprites::POPPEN) * 2 + frame, x, y, size, tint, f.left);
+        if let Some(w) = t.weapon {
+            let held = size * 0.7;
+            let hand = if f.left { x - held * 0.3 } else { x + size - held * 0.7 };
+            self.sprite(item_sprite(Item::Wapen(w)), hand, y + size * 0.3, held, WHITE, f.left);
+        }
+
+        let (bar_x, bar_w, bar_h) = (at.x + s * 0.12, s * 0.76, (s * 0.12).max(2.0));
+        let health = t.hp.clamp(0, 100) as f32 / 100.0;
+        draw_rectangle(bar_x - 1.0, y - bar_h - 1.0, bar_w + 2.0, bar_h + 2.0, Color::new(0.0, 0.0, 0.0, 0.75));
+        let bar = if health > 0.3 { GREEN } else { RED };
+        draw_rectangle(bar_x, y - bar_h, bar_w * health, bar_h, bar);
+
+        if s >= 20.0 {
+            name_tag(vec2(at.x + s / 2.0, at.y + s * 1.2), s * 0.6, &t.name);
+        }
     }
 }
 
-fn draw_item(c: Vec2, s: f32, item: Item) {
-    let r = s * 0.2;
+const SHADOW: Color = Color::new(0.0, 0.0, 0.0, 0.3);
+
+fn item_sprite(item: Item) -> usize {
     match item {
-        Item::Eten => draw_circle(c.x, c.y, r, ORANGE),
-        Item::Water => draw_circle(c.x, c.y, r, SKYBLUE),
-        Item::Medicijn => {
-            draw_rectangle(c.x - r, c.y - r, 2.0 * r, 2.0 * r, WHITE);
-            draw_rectangle(c.x - r * 0.25, c.y - r * 0.75, r * 0.5, r * 1.5, RED);
-            draw_rectangle(c.x - r * 0.75, c.y - r * 0.25, r * 1.5, r * 0.5, RED);
-        }
-        Item::Wapen(w) => {
-            draw_rectangle(c.x - r, c.y - r, 2.0 * r, 2.0 * r, DARKGRAY);
-            letter(c, s * 0.5, weapon_letter(w), WHITE);
-        }
+        Item::Eten => sprites::APPEL,
+        Item::Water => sprites::FLES,
+        Item::Medicijn => sprites::MEDICIJN,
+        Item::Wapen(Weapon::Mes) => sprites::MES,
+        Item::Wapen(Weapon::Speer) => sprites::SPEER,
+        Item::Wapen(Weapon::Boog) => sprites::BOOG,
     }
 }
 
-fn weapon_letter(w: Weapon) -> &'static str {
-    match w {
-        Weapon::Mes => "m",
-        Weapon::Speer => "s",
-        Weapon::Boog => "b",
-    }
-}
-
-fn draw_tribute(c: Vec2, s: f32, i: usize, t: &Tribute) {
-    let (r, g, b) = tribute_color(i);
-    let radius = s * 0.44;
-    draw_circle(c.x, c.y, radius, Color::from_rgba(r, g, b, 255));
-    draw_circle_lines(c.x, c.y, radius, 1.5, if t.weapon.is_some() { WHITE } else { BLACK });
-    let initial: String = t.name.chars().take(1).collect();
-    letter(c, s * 0.8, &initial, BLACK);
-    let health = t.hp.clamp(0, 100) as f32 / 100.0;
-    draw_rectangle(c.x - radius, c.y - s * 0.62, 2.0 * radius, s * 0.12, Color::new(0.0, 0.0, 0.0, 0.6));
-    let bar = if health > 0.3 { GREEN } else { RED };
-    draw_rectangle(c.x - radius, c.y - s * 0.62, 2.0 * radius * health, s * 0.12, bar);
-}
-
-fn letter(c: Vec2, size: f32, text: &str, color: Color) {
-    let size = size.max(8.0) as u16;
+/// Gecentreerde tekst met een donkere rand, leesbaar op elke ondergrond.
+fn outlined(c: Vec2, size: f32, text: &str, color: Color) {
+    let size = size.max(11.0) as u16;
     let m = measure_text(text, None, size, 1.0);
-    draw_text(text, c.x - m.width / 2.0, c.y + m.offset_y / 2.0, size as f32, color);
+    let (x, y) = ((c.x - m.width / 2.0).round(), (c.y + m.offset_y / 2.0).round());
+    for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+        draw_text(text, x + dx, y + dy, size as f32, BLACK);
+    }
+    draw_text(text, x, y, size as f32, color);
+}
+
+/// Naam op een donker plaatje: bij kleine letters leesbaarder dan een rand.
+fn name_tag(c: Vec2, size: f32, name: &str) {
+    let size = size.max(16.0) as u16;
+    let m = measure_text(name, None, size, 1.0);
+    let (x, y) = ((c.x - m.width / 2.0).round(), (c.y + m.offset_y / 2.0).round());
+    let h = f32::from(size) * 0.8;
+    draw_rectangle(x - 3.0, y - h * 0.82, m.width + 6.0, h, Color::new(0.0, 0.0, 0.0, 0.55));
+    draw_text(name, x, y, f32::from(size), WHITE);
 }
 
 fn banner(text: &str, width: f32) {

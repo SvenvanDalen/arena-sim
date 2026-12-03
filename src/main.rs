@@ -1,11 +1,14 @@
+mod anim;
 mod app;
 mod render;
+mod sprites;
 mod ui;
 
+use anim::Anim;
 use app::App;
 use arena_sim::arena::Pos;
 use macroquad::prelude::*;
-use render::View;
+use render::{Renderer, View};
 
 fn window_conf() -> Conf {
     Conf {
@@ -31,6 +34,8 @@ fn line(from: Pos, to: Pos) -> impl Iterator<Item = Pos> {
 #[macroquad::main(window_conf)]
 async fn main() {
     let mut app = App::new();
+    let renderer = Renderer::new();
+    let mut anim = Anim::default();
     let mut brush: Option<Pos> = None;
     loop {
         let mut map_width = screen_width();
@@ -67,9 +72,10 @@ async fn main() {
         }
 
         app.update(get_frame_time());
+        anim.update(app.world(), get_frame_time(), app.tick_seconds());
 
         clear_background(Color::from_rgba(24, 26, 30, 255));
-        render::draw(app.world(), view, map_width);
+        renderer.draw(app.world(), &anim, view, map_width);
         egui_macroquad::draw();
         next_frame().await;
     }
