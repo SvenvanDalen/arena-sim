@@ -32,7 +32,7 @@ Open daarna <http://localhost:8000>.
 | Kaartgrootte, deelnemers, voorraden, seed | Schuifregelaars en het seedveld rechts. Een andere grootte of seed geeft nieuw terrein (getekende tegels verdwijnen); bij andere deelnemers of voorraden blijft de kaart. |
 | Andere kaart | **Nieuwe kaart** |
 | Tekenen | Kies **Veld**, **Bos**, **Water** of **Berg** en klik of sleep op de kaart |
-| Deelnemers aanpassen | Naam typen; kracht, snelheid en slimheid (1 t/m 10) verslepen |
+| Deelnemers aanpassen | Naam typen; kracht, snelheid en slimheid (1 t/m 10) verslepen. Houd de muis op het district voor leeftijd en vaardigheid |
 | Beginnen | **Start** |
 
 ### Tijdens de wedstrijd
@@ -43,8 +43,25 @@ Open daarna <http://localhost:8000>.
 | Snelheid | **1×**, **4×**, **16×** (1× is 4 uur arenatijd per seconde) |
 | Voorraadpakket droppen | Kies **Pakket** en klik op begaanbaar land |
 | Bosbrand starten | Kies **Brand** en klik op bos |
+| Gemuteerd beest loslaten | Kies **Beest** en klik op begaanbaar land |
+| Sponsorgift sturen | **geef** achter een naam, of kies **Sponsorgift** en klik op een deelnemer |
+| Feestmaal bij de hoorn | **Feestmaal** |
+| Weer veranderen | **helder**, **regen**, **hitte** of **vorst** |
+| Details van een deelnemer | Houd de muis op de naam in de lijst |
 | Arena verbouwen | Teken gewoon verder met de tegelknoppen |
 | Terug naar de opzet | **Opnieuw** |
+
+## Het spel
+
+- Twaalf districten leveren elk een meisje en een jongen van 12 t/m 18 (bij 24 deelnemers). Voor de gong zijn er de loting, vrijwilligers, trainingscijfers en interviews.
+- Iedereen start in een kring om de hoorn des overvloeds. De eerste uren zijn het bloedbad.
+- Deelnemers eten, drinken, slapen en lopen wonden, infecties, vergiftiging en kou op. Ze zetten vallen, verschuilen zich en gebruiken de vaardigheid van hun district.
+- Bondjes, de beroepsgroep, verraad en wraak. Twee geliefden uit hetzelfde district kunnen samen winnen.
+- Sponsors sturen parachutes aan wie indruk maakt. Bij verveling grijpt de spelmaker in.
+- Elke dode krijgt een kanonschot (in het logboek); 's avonds verschijnen de gevallenen in de lucht.
+- Na dertig dagen sluit de arena, zodat elke wedstrijd eindigt.
+
+Namen en personages uit de boeken zitten er niet in.
 
 ## Op de kaart
 
@@ -52,8 +69,10 @@ Alles is pixelart, in de code getekend (`src/sprites.rs`).
 
 - Deelnemers zijn poppetjes met een eigen kleur tuniek, een levensbalk en (bij een ruim genoeg getekende kaart) hun naam. Wie gewapend is, houdt het wapen vast.
 - Een klap kleurt het poppetje even rood en toont de schade. Wie valt, laat een grafsteen achter.
-- Een lijn tussen twee deelnemers is een bondje.
-- Appel: eten. Fles: water. EHBO-koffer: medicijn. Mes, speer en boog liggen er als zichzelf.
+- Een witte lijn tussen deelnemers is een bondje, een roze lijn een stel geliefden.
+- Een paarse stip: gewond. Een z: slaapt.
+- Appel: eten. Fles: water. EHBO-koffer: medicijn. Mes, bijl, speer, drietand, zwaard en boog liggen er als zichzelf.
+- De gouden hoorn staat in het midden; verder zie je vallen, beesten, regen, vorst, hitte en de nacht.
 
 Bij dezelfde seed, instellingen en ingrepen op dezelfde momenten verloopt een wedstrijd hetzelfde.
 

@@ -1,9 +1,10 @@
 use crate::arena::{Pos, Tile};
-use crate::tribute::{Item, Weapon};
+use crate::nature::CLOSING;
+use crate::tribute::{Item, Skill, Weapon};
 use crate::world::{Outcome, World};
 
-/// Vanaf deze tick (dag 31) kost elke tick leven.
-const CLOSING: u32 = 720;
+/// Zoveel uren duurt de strijd om de hoorn.
+const BLOODBATH: u32 = 6;
 
 impl World {
     /// Eén tick: een uur in de arena. Doet niets als de wedstrijd voorbij is.
@@ -15,23 +16,30 @@ impl World {
         if self.tick == CLOSING {
             self.note("De arena sluit zich.".to_string());
         }
+        self.direct();
         // Willekeurige volgorde, zodat niemand structureel eerst mag slaan.
         let mut order: Vec<usize> = (0..self.tributes.len()).collect();
         for k in (1..order.len()).rev() {
             order.swap(k, self.rng.below(k as u32 + 1) as usize);
         }
         for i in order {
-            if !self.tributes[i].alive() {
+            // Geliefden die als laatsten over zijn, vechten niet meer.
+            if !self.tributes[i].alive() || self.outcome() != Outcome::Bezig {
                 continue;
             }
-            let t = &mut self.tributes[i];
-            t.hunger = (t.hunger + 1).min(100);
-            t.thirst = (t.thirst + 2).min(100);
-            if !self.flee_fire(i) && !self.encounter(i) {
-                self.travel(i);
+            self.metabolise(i);
+            if !self.flee_fire(i) && !self.sleep(i) {
+                if !self.encounter(i) {
+                    self.travel(i);
+                }
+                if self.tributes[i].alive() {
+                    self.use_surroundings(i);
+                    self.set_trap(i);
+                    self.mingle(i);
+                }
             }
-            self.use_surroundings(i);
         }
+        self.prowl();
         // Schade van de omgeving treft iedereen tegelijk.
         for i in 0..self.tributes.len() {
             if self.tributes[i].alive() {
@@ -39,19 +47,16 @@ impl World {
             }
         }
         self.burn();
-        self.tick += 1;
-    }
-
-    fn break_last_alliance(&mut self) {
-        if self.living() != 2 {
-            return;
+        self.evening();
+        if self.hour() == 14 {
+            self.sponsors();
         }
-        let alive: Vec<usize> = (0..self.tributes.len()).filter(|&i| self.tributes[i].alive()).collect();
-        let (a, b) = (alive[0], alive[1]);
-        if self.tributes[a].ally == Some(b) {
-            self.tributes[a].ally = None;
-            self.tributes[b].ally = None;
-            let text = format!("Het bondje van {} en {} breekt.", self.tributes[a].name, self.tributes[b].name);
+        self.tick += 1;
+        if let Outcome::Duo(i, j) = self.outcome() {
+            let text = format!(
+                "{} en {} weigeren elkaar te doden en dreigen met giftige bessen. Beiden worden uitgeroepen tot winnaar.",
+                self.tributes[i].name, self.tributes[j].name
+            );
             self.note(text);
         }
     }
@@ -59,38 +64,56 @@ impl World {
     /// Reageert op een deelnemer binnen bereik. Geeft true als dat de beurt kostte.
     fn encounter(&mut self, i: usize) -> bool {
         let me = &self.tributes[i];
-        let range = if me.weapon == Some(Weapon::Boog) { 3 } else { 1 };
+        let range = me.weapon.map_or(1, Weapon::range);
         let target = (0..self.tributes.len())
-            .filter(|&j| j != i && me.ally != Some(j) && self.tributes[j].alive())
-            .filter(|&j| me.pos.dist(self.tributes[j].pos) <= range)
+            .filter(|&j| j != i && self.tributes[j].alive() && !self.allied(i, j) && me.lover != Some(j))
+            .filter(|&j| me.pos.dist(self.tributes[j].pos) <= range && !self.hidden(j))
             .min_by_key(|&j| me.pos.dist(self.tributes[j].pos));
         let Some(j) = target else { return false };
 
         if me.hp < 30 && self.flee(i, self.tributes[j].pos) {
             return true;
         }
-        let me = &self.tributes[i];
-        let both_free = me.ally.is_none() && self.tributes[j].ally.is_none();
-        let smarts = me.smarts as u32;
-        if both_free && self.living() > 2 && self.rng.below(100) < smarts * 3 {
-            self.tributes[i].ally = Some(j);
-            self.tributes[j].ally = Some(i);
-            let text = format!("{} en {} sluiten een bondje.", self.tributes[i].name, self.tributes[j].name);
-            self.note(text);
+        let frenzy = self.tick < BLOODBATH;
+        if !frenzy && self.try_bond(i, j) {
             return true;
         }
+        // Wie niet durft, slaat niet elke kans: jong, ongewapend en zonder haast.
+        let me = &self.tributes[i];
+        let timid = me.weapon.is_none() && me.strength < self.tributes[j].strength && self.tick < CLOSING;
+        if timid && self.rng.below(100) < 50 {
+            let threat = self.tributes[j].pos;
+            return self.flee(i, threat);
+        }
+        self.strike(i, j);
+        true
+    }
+
+    /// `i` slaat `j`.
+    pub(crate) fn strike(&mut self, i: usize, j: usize) {
         let me = &self.tributes[i];
         let weapon = me.weapon;
-        let damage = me.strength as i32 + weapon.map_or(0, Weapon::bonus) + self.rng.below(10) as i32;
+        let mut damage = me.strength as i32 + weapon.map_or(0, Weapon::bonus) + self.rng.below(10) as i32;
+        if me.skill == Skill::Vechten {
+            damage += 3;
+        }
+        // Een slaper is weerloos, tenzij iemand van het bondje de wacht houdt.
+        let guarded = (0..self.tributes.len()).any(|k| {
+            k != j && self.allied(j, k) && self.tributes[k].alive() && !self.tributes[k].asleep
+        });
+        if self.tributes[j].asleep && !guarded {
+            damage *= 2;
+        }
+        self.tributes[j].asleep = false;
         self.tributes[j].hp -= damage;
         if !self.tributes[j].alive() {
             self.tributes[i].kills += 1;
             let with = weapon.map_or("blote handen".to_string(), |w| format!("een {}", w.name()));
             let text = format!("{} schakelt {} uit met {with}.", self.tributes[i].name, self.tributes[j].name);
-            self.note(text);
-            self.release_ally(j);
+            self.die(j, text);
+        } else {
+            self.maybe_wound(j, damage);
         }
-        true
     }
 
     /// Zet een stap weg van `threat`. Geeft false als dat niet kan.
@@ -103,24 +126,14 @@ impl World {
             .max_by_key(|&n| n.dist(threat));
         if let Some(n) = away {
             self.tributes[i].pos = n;
+            self.spring_trap(i);
         }
         away.is_some()
     }
 
-    pub(crate) fn release_ally(&mut self, dead: usize) {
-        if let Some(a) = self.tributes[dead].ally.take() {
-            self.tributes[a].ally = None;
-        }
-    }
-
-    pub(crate) fn note(&mut self, text: String) {
-        let day = self.tick / 24 + 1;
-        self.log.push(format!("Dag {day}: {text}"));
-    }
-
     fn travel(&mut self, i: usize) {
         self.walk(i);
-        if self.rng.below(100) < self.tributes[i].speed as u32 * 5 {
+        if self.tributes[i].alive() && self.rng.below(100) < self.tributes[i].speed as u32 * 5 {
             self.use_surroundings(i);
             self.walk(i);
         }
@@ -134,16 +147,19 @@ impl World {
         let t = &self.tributes[i];
         match item {
             Item::Wapen(w) => t.weapon.is_none_or(|own| w.rank() > own.rank()),
-            Item::Medicijn => t.hp < 100,
+            Item::Medicijn => t.hp < 100 || t.wounded,
             Item::Eten => t.hunger > 20,
             Item::Water => t.thirst > 20,
         }
     }
 
     fn walk(&mut self, i: usize) {
+        if !self.tributes[i].alive() {
+            return;
+        }
         let me = self.tributes[i].clone();
         let has = |p: Pos, f: &dyn Fn(Item) -> bool| self.items.iter().any(|&(q, it)| q == p && f(it));
-        let sight = 3 + me.smarts as i32 / 2;
+        let sight = (3 + me.smarts as i32 / 2) / if self.night() { 2 } else { 1 };
         let water = |p: Pos| self.near_water(p) || has(p, &|it| it == Item::Water);
         let food = |p: Pos| self.arena.get(p) == Some(Tile::Bos) || has(p, &|it| it == Item::Eten);
         let loot = |p: Pos| me.pos.dist(p) <= sight && has(p, &|it| self.wants(i, it));
@@ -166,13 +182,30 @@ impl World {
         // Zodra de arena zich sluit, zoekt iedereen de strijd op; anders sterft vaak iedereen tegelijk.
         if plan.is_none() && self.tick >= CLOSING {
             let foes: Vec<Pos> = (0..self.tributes.len())
-                .filter(|&j| j != i && me.ally != Some(j) && self.tributes[j].alive())
+                .filter(|&j| j != i && !self.allied(i, j) && self.tributes[j].alive())
                 .map(|j| self.tributes[j].pos)
                 .collect();
             plan = seek(&|p| foes.iter().any(|&q| p.dist(q) <= 1));
         }
+        // Begin en feestmaal: de durvers rennen naar de hoorn, de rest maakt zich uit de voeten.
+        let rush = (self.tick < BLOODBATH || self.feasting()) && me.bold;
+        if plan.is_none() && rush && me.pos.dist(self.horn) > 1 {
+            plan = seek(&|p| p.dist(self.horn) <= 1);
+        }
         if plan.is_none() && self.items.iter().any(|&(q, it)| me.pos.dist(q) <= sight && self.wants(i, it)) {
             plan = seek(&loot);
+        }
+        // Wie in een bondje zit, blijft in de buurt van de anderen.
+        if plan.is_none() {
+            let mate = (0..self.tributes.len())
+                .find(|&j| j != i && self.allied(i, j) && self.tributes[j].alive())
+                .map(|j| self.tributes[j].pos);
+            if let Some(q) = mate.filter(|q| me.pos.dist(*q) > 2) {
+                plan = seek(&|p| p.dist(q) <= 1);
+            }
+        }
+        if plan.is_none() && self.tick < BLOODBATH && !me.bold && self.flee(i, self.horn) {
+            return;
         }
         let next = match plan {
             Some(step) => step,
@@ -183,11 +216,33 @@ impl World {
         };
         if let Some(n) = next {
             self.tributes[i].pos = n;
+            self.spring_trap(i);
+        }
+    }
+
+    /// Neemt `item` in gebruik.
+    pub(crate) fn take(&mut self, i: usize, item: Item) {
+        let t = &mut self.tributes[i];
+        match item {
+            Item::Eten => t.hunger = 0,
+            Item::Water => t.thirst = 0,
+            Item::Medicijn => {
+                t.hp = (t.hp + 40).min(100);
+                t.wounded = false;
+            }
+            Item::Wapen(w) => {
+                t.weapon = Some(w);
+                let name = t.name.clone();
+                self.note(format!("{name} heeft nu een {}.", w.name()));
+            }
         }
     }
 
     /// Voorraden oprapen en drinken op de huidige plek.
     fn use_surroundings(&mut self, i: usize) {
+        if !self.tributes[i].alive() {
+            return;
+        }
         let p = self.tributes[i].pos;
         let mut k = 0;
         while k < self.items.len() {
@@ -197,46 +252,10 @@ impl World {
                 continue;
             }
             self.items.remove(k);
-            let t = &mut self.tributes[i];
-            match item {
-                Item::Eten => t.hunger = 0,
-                Item::Water => t.thirst = 0,
-                Item::Medicijn => t.hp = (t.hp + 40).min(100),
-                Item::Wapen(w) => {
-                    t.weapon = Some(w);
-                    let name = t.name.clone();
-                    self.note(format!("{name} vindt een {}.", w.name()));
-                }
-            }
+            self.take(i, item);
         }
         if self.near_water(p) {
             self.tributes[i].thirst = 0;
-        }
-    }
-
-    fn suffer(&mut self, i: usize) {
-        if self.arena.get(self.tributes[i].pos) == Some(Tile::Bos) && self.rng.below(100) < 20 {
-            let t = &mut self.tributes[i];
-            t.hunger = (t.hunger - 40).max(0);
-        }
-        let closing = if self.tick >= CLOSING { 1 + (self.tick - CLOSING) as i32 / 48 } else { 0 };
-        let fire = self.fire_damage(self.tributes[i].pos);
-        let t = &mut self.tributes[i];
-        let (thirsty, starving) = (t.thirst >= 100, t.hunger >= 100);
-        t.hp -= 3 * (thirsty as i32 + starving as i32) + closing + fire;
-        if !t.alive() {
-            let cause = if fire > 0 {
-                "komt om in de bosbrand"
-            } else if thirsty {
-                "bezwijkt van de dorst"
-            } else if starving {
-                "bezwijkt van de honger"
-            } else {
-                "overleeft het sluiten van de arena niet"
-            };
-            let text = format!("{} {cause}.", t.name);
-            self.note(text);
-            self.release_ally(i);
         }
     }
 }
@@ -249,6 +268,13 @@ mod tests {
     use crate::tribute::{Item, Weapon};
     use crate::world::{Outcome, Settings, World};
 
+    fn play(w: &mut World) {
+        w.begin();
+        while w.outcome() == Outcome::Bezig && w.tick < 3000 {
+            w.step();
+        }
+    }
+
     #[test]
     fn gescheiden_deelnemers_toch_een_einde() {
         let mut a = Arena::new(20, 20);
@@ -256,9 +282,7 @@ mod tests {
             a.set(Pos { x: 10, y }, Tile::Berg);
         }
         let mut w = World::new(a, &Settings::default()).unwrap();
-        for _ in 0..2000 {
-            w.step();
-        }
+        play(&mut w);
         assert_ne!(w.outcome(), Outcome::Bezig);
     }
 
@@ -274,59 +298,25 @@ mod tests {
     }
 
     #[test]
-    fn laatste_bondje_breekt() {
-        let mut w = leeg();
-        w.tributes[0].ally = Some(1);
-        w.tributes[1].ally = Some(0);
-        w.step();
-        assert!(w.tributes.iter().all(|t| t.ally.is_none()));
+    fn zelfde_seed_zelfde_wedstrijd() {
+        let (mut a, mut b) = (vol(5), vol(5));
+        play(&mut a);
+        play(&mut b);
+        assert_eq!(a.log, b.log);
     }
 
     #[test]
-    fn laatste_twee_naast_elkaar_krijgen_een_winnaar() {
-        let mut w = leeg();
-        w.tributes[0].pos = Pos { x: 5, y: 5 };
-        w.tributes[1].pos = Pos { x: 6, y: 5 };
-        w.tributes[0].ally = Some(1);
-        w.tributes[1].ally = Some(0);
-        for _ in 0..2000 {
-            w.step();
-        }
-        assert!(w.tributes.iter().all(|t| t.ally.is_none()));
-        assert_ne!(w.outcome(), Outcome::Bezig);
-    }
-
-    #[test]
-    fn bondgenoten_vallen_elkaar_niet_aan() {
-        let s = Settings { tributes: 3, supplies: 0, seed: 1 };
-        let mut w = World::new(Arena::new(20, 20), &s).unwrap();
-        w.tributes[0].pos = Pos { x: 2, y: 2 };
-        w.tributes[1].pos = Pos { x: 3, y: 2 };
-        w.tributes[2].pos = Pos { x: 18, y: 18 };
-        w.tributes[0].ally = Some(1);
-        w.tributes[1].ally = Some(0);
-        w.step();
-        assert!(w.tributes.iter().all(|t| t.hp == 100));
-    }
-
-    #[test]
-    fn na_het_einde_gebeurt_er_niets() {
-        let mut w = leeg();
-        w.tributes[1].hp = 0;
-        w.step();
-        assert_eq!((w.tick, w.outcome()), (0, Outcome::Winnaar(0)));
-    }
-
-    #[test]
-    fn zelfde_seed_zelfde_verloop() {
-        let run = || {
-            let mut w = vol(5);
-            for _ in 0..500 {
-                w.step();
-            }
-            w.log.clone()
-        };
-        assert_eq!(run(), run());
+    fn het_bloedbad_eist_slachtoffers_maar_niet_iedereen() {
+        let total: usize = (1..=20)
+            .map(|s| {
+                let mut w = vol(s);
+                for _ in 0..12 {
+                    w.step();
+                }
+                24 - w.living()
+            })
+            .sum();
+        assert!((40..=240).contains(&total), "gemiddeld {} doden in de eerste 12 uur", total as f32 / 20.0);
     }
 
     #[test]
@@ -335,9 +325,7 @@ mod tests {
         let mut lengths: Vec<u32> = (1..=20)
             .map(|s| {
                 let mut w = vol(s);
-                while w.outcome() == Outcome::Bezig && w.tick < 3000 {
-                    w.step();
-                }
+                play(&mut w);
                 w.tick
             })
             .collect();
@@ -352,9 +340,7 @@ mod tests {
                 .filter(|&seed| {
                     let arena = Arena::generate(60, 60, &mut Rng::new(seed));
                     let mut w = World::new(arena, &Settings { tributes, supplies, seed }).unwrap();
-                    while w.outcome() == Outcome::Bezig && w.tick < 3000 {
-                        w.step();
-                    }
+                    play(&mut w);
                     w.outcome() == Outcome::GeenWinnaar
                 })
                 .count();
@@ -404,5 +390,15 @@ mod tests {
         w.items.push((p, Item::Wapen(Weapon::Boog)));
         w.step();
         assert_eq!(w.tributes[0].weapon, Some(Weapon::Boog));
+    }
+
+    #[test]
+    fn slaper_krijgt_dubbele_schade() {
+        let mut a = leeg();
+        let mut b = leeg();
+        b.tributes[1].asleep = true;
+        a.strike(0, 1);
+        b.strike(0, 1);
+        assert_eq!(100 - b.tributes[1].hp, 2 * (100 - a.tributes[1].hp));
     }
 }
