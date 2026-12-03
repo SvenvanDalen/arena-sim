@@ -24,6 +24,8 @@ pub struct App {
     pub speed: u32,
     pub error: Option<String>,
     preview: World,
+    /// Seed waarmee het terrein van de opzet is gemaakt.
+    map_seed: u64,
     running: Option<World>,
     pending: f32,
 }
@@ -39,6 +41,7 @@ impl App {
         let preview = World::new(generate(width, height, settings.seed), &settings)
             .expect("de standaardkaart heeft genoeg land");
         App {
+            map_seed: settings.seed,
             settings,
             width,
             height,
@@ -64,9 +67,11 @@ impl App {
         self.running.is_some()
     }
 
-    /// Bouwt de opzet opnieuw na gewijzigde instellingen. De getekende kaart blijft bij gelijke afmetingen.
+    /// Bouwt de opzet opnieuw na gewijzigde instellingen. De getekende kaart blijft bij gelijke
+    /// afmetingen en seed; anders komt er nieuw terrein.
     pub fn rebuild(&mut self) {
-        let arena = if (self.preview.arena.w, self.preview.arena.h) == (self.width, self.height) {
+        let same_size = (self.preview.arena.w, self.preview.arena.h) == (self.width, self.height);
+        let arena = if same_size && self.settings.seed == self.map_seed {
             self.preview.arena.clone()
         } else {
             generate(self.width, self.height, self.settings.seed)
@@ -89,6 +94,7 @@ impl App {
                     new.smarts = old.smarts;
                 }
                 self.preview = world;
+                self.map_seed = self.settings.seed;
                 self.error = None;
             }
             Err(e) => self.error = Some(e),
@@ -125,7 +131,8 @@ impl App {
             (Tool::Tegel(t), Some(world)) => world.paint(p, t),
             (Tool::Tegel(t), None) => {
                 self.preview.paint(p, t);
-                if self.error.is_some() {
+                // Ook als er nu pas te weinig land is, anders komen deelnemers op elkaar te staan.
+                if self.error.is_some() || self.preview.arena.passable_count() < self.preview.tributes.len() {
                     self.rebuild();
                 }
             }
@@ -194,11 +201,18 @@ mod tests {
     }
 
     #[test]
+    fn andere_seed_geeft_nieuw_terrein() {
+        let mut app = App::new();
+        app.settings.seed = 7;
+        app.rebuild();
+        let expected = generate(30, 20, 7);
+        assert!(expected.positions().all(|p| app.world().arena.get(p) == expected.get(p)));
+    }
+
+    #[test]
     fn te_weinig_land_blokkeert_start_tot_er_weer_land_is() {
         let mut app = App::new();
         water_overal(&mut app);
-        app.settings.tributes = 12;
-        app.rebuild();
         assert!(app.error.as_deref().is_some_and(|e| e.contains("Te weinig")));
         app.start();
         assert!(!app.is_running());

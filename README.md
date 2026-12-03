@@ -29,7 +29,7 @@ Open daarna <http://localhost:8000>.
 
 | Wat | Hoe |
 |---|---|
-| Kaartgrootte, deelnemers, voorraden, seed | Schuifregelaars en het seedveld rechts. Een wijziging maakt de kaart opnieuw. |
+| Kaartgrootte, deelnemers, voorraden, seed | Schuifregelaars en het seedveld rechts. Een andere grootte of seed geeft nieuw terrein (getekende tegels verdwijnen); bij andere deelnemers of voorraden blijft de kaart. |
 | Andere kaart | **Nieuwe kaart** |
 | Tekenen | Kies **Veld**, **Bos**, **Water** of **Berg** en klik of sleep op de kaart |
 | Deelnemers aanpassen | Naam typen; kracht, snelheid en slimheid (1 t/m 10) verslepen |

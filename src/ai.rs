@@ -163,6 +163,14 @@ impl World {
         if plan.is_none() && me.hunger > 60 {
             plan = seek(&food);
         }
+        // Zodra de arena zich sluit, zoekt iedereen de strijd op; anders sterft vaak iedereen tegelijk.
+        if plan.is_none() && self.tick >= CLOSING {
+            let foes: Vec<Pos> = (0..self.tributes.len())
+                .filter(|&j| j != i && me.ally != Some(j) && self.tributes[j].alive())
+                .map(|j| self.tributes[j].pos)
+                .collect();
+            plan = seek(&|p| foes.iter().any(|&q| p.dist(q) <= 1));
+        }
         if plan.is_none() && self.items.iter().any(|&(q, it)| me.pos.dist(q) <= sight && self.wants(i, it)) {
             plan = seek(&loot);
         }
@@ -236,6 +244,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use crate::arena::{Arena, Pos, Tile};
+    use crate::rng::Rng;
     use crate::testutil::{leeg, vol};
     use crate::tribute::{Item, Weapon};
     use crate::world::{Outcome, Settings, World};
@@ -334,6 +343,23 @@ mod tests {
             .collect();
         lengths.sort();
         assert!(lengths[10] >= 240 && lengths[19] <= 1920, "{lengths:?}");
+    }
+
+    #[test]
+    fn grote_kaart_levert_meestal_een_winnaar_op() {
+        for (tributes, supplies) in [(24, 100), (2, 30)] {
+            let zonder = (1..=40)
+                .filter(|&seed| {
+                    let arena = Arena::generate(60, 60, &mut Rng::new(seed));
+                    let mut w = World::new(arena, &Settings { tributes, supplies, seed }).unwrap();
+                    while w.outcome() == Outcome::Bezig && w.tick < 3000 {
+                        w.step();
+                    }
+                    w.outcome() == Outcome::GeenWinnaar
+                })
+                .count();
+            assert!(zonder <= 6, "{zonder} van 40 zonder winnaar bij {tributes} deelnemers");
+        }
     }
 
     #[test]
