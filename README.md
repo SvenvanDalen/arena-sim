@@ -1,0 +1,51 @@
+# Arena-sim
+
+Een eenvoudige arena-simulator in Rust: teken een arena, zet deelnemers neer en kijk wie er overblijft. Af en toe grijp je in als spelmaker.
+
+## Starten
+
+Nodig: [Rust](https://rustup.rs) op Windows.
+
+```
+cargo run --release
+```
+
+## Bediening
+
+### Opzet (voor de start)
+
+| Wat | Hoe |
+|---|---|
+| Kaartgrootte, deelnemers, voorraden, seed | Schuifregelaars en het seedveld rechts. Een wijziging maakt de kaart opnieuw. |
+| Andere kaart | **Nieuwe kaart** |
+| Tekenen | Kies **Veld**, **Bos**, **Water** of **Berg** en klik of sleep op de kaart |
+| Deelnemers aanpassen | Naam typen; kracht, snelheid en slimheid (1 t/m 10) verslepen |
+| Beginnen | **Start** |
+
+### Tijdens de wedstrijd
+
+| Wat | Hoe |
+|---|---|
+| Pauze en verder | **Pauze** / **Verder** of de spatiebalk |
+| Snelheid | **1×**, **4×**, **16×** (1× is 4 uur arenatijd per seconde) |
+| Voorraadpakket droppen | Kies **Pakket** en klik op begaanbaar land |
+| Bosbrand starten | Kies **Brand** en klik op bos |
+| Arena verbouwen | Teken gewoon verder met de tegelknoppen |
+| Terug naar de opzet | **Opnieuw** |
+
+## Op de kaart
+
+- Gekleurde rondjes zijn deelnemers, met hun beginletter en een levensbalk. Een witte rand betekent: gewapend.
+- Een lijn tussen twee deelnemers is een bondje.
+- Oranje rondje: eten. Blauw rondje: water. Rood kruis: medicijn. Donker vierkantje: wapen (m = mes, s = speer, b = boog).
+
+Bij dezelfde seed, instellingen en ingrepen op dezelfde momenten verloopt een wedstrijd hetzelfde.
+
+## Ontwikkelen
+
+```
+cargo test
+cargo build --release
+```
+
+De simulatie zit in de bibliotheek (`src/lib.rs` en de modules daaronder) en weet niets van het scherm. `src/app.rs`, `src/ui.rs`, `src/render.rs` en `src/main.rs` vormen de desktop-app.
