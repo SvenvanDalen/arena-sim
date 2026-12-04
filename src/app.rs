@@ -92,6 +92,7 @@ impl App {
             Ok(mut world) => {
                 for (new, old) in world.tributes.iter_mut().zip(&self.preview.tributes) {
                     new.name = old.name.clone();
+                    new.age = old.age;
                     new.strength = old.strength;
                     new.speed = old.speed;
                     new.smarts = old.smarts;

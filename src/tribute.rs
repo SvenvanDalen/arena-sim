@@ -146,6 +146,8 @@ pub struct Tribute {
     /// Rent bij het begin of een feestmaal op de hoorn af.
     pub bold: bool,
     pub kills: u32,
+    /// Looprichting bij het zwerven, als index in `Pos::neighbors`.
+    pub heading: u8,
     pub pos: Pos,
 }
 

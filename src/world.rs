@@ -1,5 +1,6 @@
 use crate::arena::{Arena, Pos, Tile};
 use crate::gm::{Mutt, Weather};
+use crate::layout::{horn_spot, pedestals};
 use crate::rng::Rng;
 use crate::tribute::{career_district, default_names, Item, Skill, Tribute, Weapon};
 
@@ -7,6 +8,23 @@ use crate::tribute::{career_district, default_names, Item, Skill, Tribute, Weapo
 const START_HOUR: u32 = 8;
 /// Nummer van het bondje van de beroeps.
 pub(crate) const CAREERS: u32 = 0;
+
+/// Kracht, snelheid en slimheid. Leeftijd en afkomst tellen mee, en niemand is in alles hopeloos.
+fn roll_stats(rng: &mut Rng, age: u8, skill: Skill, career: bool) -> [u8; 3] {
+    let young = (age < 14) as i32;
+    let grown = (age >= 17) as i32;
+    let bonus = [
+        2 * career as i32 - 2 * young + grown + (skill == Skill::Klimmen) as i32,
+        young,
+        grown + (skill == Skill::Vallen) as i32,
+    ];
+    let mut stats = bonus.map(|b| (rng.stat() + b).clamp(1, 10));
+    while stats.iter().sum::<i32>() < 11 {
+        let weakest = (0..3).min_by_key(|&k| stats[k]).expect("drie eigenschappen");
+        stats[weakest] += 1;
+    }
+    stats.map(|v| v as u8)
+}
 
 #[derive(Clone, Debug)]
 pub struct Settings {
@@ -43,7 +61,13 @@ pub struct World {
     pub fires: Vec<(Pos, u8)>,
     /// Plek van de hoorn.
     pub horn: Pos,
+    /// De startplaatsen in de kring rond de hoorn.
+    pub pedestals: Vec<Pos>,
     pub weather: Weather,
+    /// Richting waarin de wind waait, als index in `Pos::neighbors`.
+    pub wind: usize,
+    /// Laatste ingreep uit verveling, zodat de spelmaker niet in herhaling valt.
+    pub(crate) last_event: Option<u32>,
     pub mutts: Vec<Mutt>,
     /// Vallen met degene die ze zette.
     pub traps: Vec<(Pos, usize)>,
@@ -60,39 +84,31 @@ impl World {
     pub fn new(arena: Arena, s: &Settings) -> Result<World, String> {
         let count = s.tributes.clamp(2, 24);
         let supplies = s.supplies.min(100);
-        let mut land: Vec<Pos> = arena.positions().filter(|&p| arena.is_passable(p)).collect();
-        if land.len() < count {
-            return Err(format!(
-                "Te weinig begaanbaar land: {} tegels voor {} deelnemers.",
-                land.len(),
-                count
-            ));
+        let land = arena.passable_count();
+        if land < count {
+            return Err(format!("Te weinig begaanbaar land: {land} tegels voor {count} deelnemers."));
         }
-        let center = Pos { x: arena.w / 2, y: arena.h / 2 };
-        let horn = arena.nearest_passable(center).unwrap_or(center);
-        let mut rng = Rng::new(s.seed);
-
-        // Startplaatsen: een kring rond de hoorn, aangevuld als daar te weinig land is.
-        let mut spots = land.clone();
-        spots.sort_by_key(|&p| ((p.dist(horn) - 5).abs(), p.y, p.x));
-        spots.truncate((count * 2).max(count));
+        let horn = horn_spot(&arena);
+        // Een andere reeks dan die van het terrein, ook al is de seed dezelfde.
+        let mut rng = Rng::new(s.seed ^ 0x5EED_CA5E);
+        let ring = pedestals(&arena, horn, count);
+        let mut spots = ring.clone();
+        rng.shuffle(&mut spots);
         let names = default_names();
         let tributes = (0..count)
             .map(|i| {
-                let pos = spots.swap_remove(rng.below(spots.len() as u32) as usize);
+                let pos = spots[i];
                 let district = (i / 2) as u8 + 1;
                 let age = 12 + rng.below(7) as u8;
                 let career = career_district(district);
-                let mut stat = |bonus: i32| (1 + rng.below(10) as i32 + bonus).clamp(1, 10) as u8;
-                let strength = stat(if career { 2 } else { 0 } + if age < 14 { -2 } else { 0 });
-                let speed = stat(0);
-                let smarts = stat(0);
+                let skill = Skill::of_district(district);
+                let [strength, speed, smarts] = roll_stats(&mut rng, age, skill, career);
                 Tribute {
                     name: names[i].to_string(),
                     district,
                     female: i % 2 == 0,
                     age,
-                    skill: Skill::of_district(district),
+                    skill,
                     score: 0,
                     popularity: 0,
                     strength,
@@ -109,6 +125,7 @@ impl World {
                     lover: None,
                     bold: career || rng.below(100) < 30,
                     kills: 0,
+                    heading: rng.below(4) as u8,
                     pos,
                 }
             })
@@ -121,7 +138,10 @@ impl World {
             log: Vec::new(),
             fires: Vec::new(),
             horn,
+            pedestals: ring,
             weather: Weather::Helder,
+            wind: 0,
+            last_event: None,
             mutts: Vec::new(),
             traps: Vec::new(),
             sky: Vec::new(),
@@ -131,22 +151,8 @@ impl World {
             next_bond: CAREERS + 1,
             rng,
         };
-        // De helft van de voorraden en wat extra wapens liggen bij de hoorn.
-        land.sort_by_key(|&p| (p.dist(horn), p.y, p.x));
-        let pile = land.len().min(13);
-        for k in 0..supplies {
-            let from = if k % 2 == 0 { pile } else { land.len() };
-            let p = land[world.rng.below(from as u32) as usize];
-            let item = world.random_item();
-            world.items.push((p, item));
-        }
-        if supplies > 0 {
-            for _ in 0..count / 3 {
-                let p = land[world.rng.below(pile as u32) as usize];
-                let weapon = world.random_weapon();
-                world.items.push((p, Item::Wapen(weapon)));
-            }
-        }
+        world.wind = world.rng.below(4) as usize;
+        world.stock(supplies);
         Ok(world)
     }
 
@@ -155,11 +161,12 @@ impl World {
         for i in 0..self.tributes.len() {
             let volunteer = self.rng.below(100) < if career_district(self.tributes[i].district) { 35 } else { 3 };
             let luck = self.rng.below(4) as i32;
-            let charm = 1 + self.rng.below(10) as u8;
+            let roll = self.rng.stat();
             let t = &mut self.tributes[i];
             let average = (t.strength as i32 + t.speed as i32 + t.smarts as i32) / 3;
             t.score = (average + luck + (t.skill == Skill::Vechten) as i32).clamp(1, 12) as u8;
-            t.popularity = charm;
+            // Het publiek valt voor de jongsten en voor wie in de training uitblinkt.
+            t.popularity = (roll + (t.age <= 13) as i32 + (t.score >= 9) as i32).clamp(1, 10) as u8;
             let how = if volunteer { "meldt zich vrijwillig" } else { "wordt geloot" };
             let text = format!(
                 "{} ({} jaar) {how} voor district {}. Training: {}, interview: {}.",
@@ -251,6 +258,7 @@ impl World {
             }
             self.arena.set(p, t);
             self.items.retain(|(q, _)| *q != p);
+            self.pedestals.retain(|q| *q != p);
             self.traps.retain(|(q, _)| *q != p);
             if let Some(refuge) = self.arena.nearest_passable(p) {
                 for tr in self.tributes.iter_mut().filter(|tr| tr.pos == p) {
@@ -279,7 +287,6 @@ mod tests {
         let w = World::new(Arena::new(20, 20), &Settings::default()).unwrap();
         assert_eq!(w.living(), 24);
         assert!(w.tributes.iter().all(|t| t.hp == 100 && w.arena.is_passable(t.pos)));
-        assert!(w.tributes.iter().all(|t| t.pos.dist(w.horn) <= 8), "kring rond de hoorn");
     }
 
     #[test]
@@ -291,6 +298,14 @@ mod tests {
             assert_ne!(pair[0].female, pair[1].female);
         }
         assert!(w.tributes.iter().all(|t| (12..=18).contains(&t.age)));
+    }
+
+    #[test]
+    fn niemand_is_in_alles_hopeloos() {
+        for seed in 1..=40 {
+            let w = vol(seed);
+            assert!(w.tributes.iter().all(|t| t.strength as u32 + t.speed as u32 + t.smarts as u32 >= 11));
+        }
     }
 
     #[test]
