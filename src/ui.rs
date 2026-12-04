@@ -46,6 +46,13 @@ fn setup_panel(app: &mut App, ui: &mut egui::Ui) {
         ui.label("Seed");
         changed |= ui.add(egui::DragValue::new(&mut app.settings.seed)).changed();
         ui.end_row();
+        ui.label("Slimheid");
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut app.learning, false, "Vaste regels");
+            ui.selectable_value(&mut app.learning, true, "Machine learning")
+                .on_hover_text("Een neuraal netwerk dat door duizenden wedstrijden te spelen heeft geleerd wat het moet doen");
+        });
+        ui.end_row();
     });
     if changed {
         app.rebuild();
@@ -87,6 +94,9 @@ fn match_panel(app: &mut App, ui: &mut egui::Ui) {
     let moment = if world.night() { "nacht" } else { "dag" };
     let feast = if world.feasting() { ", feestmaal bij de hoorn" } else { "" };
     ui.label(format!("Het is {moment}, weer: {}{feast}", world.weather.name()));
+    if world.tributes.iter().any(|t| t.mind.is_some()) {
+        ui.label("De deelnemers denken met machine learning.");
+    }
     match world.outcome() {
         Outcome::Bezig => ui.label(format!("{} van {} nog in leven", world.living(), world.tributes.len())),
         Outcome::Winnaar(i) => ui.heading(RichText::new(format!("Winnaar: {}", world.tributes[i].name)).color(Color32::GOLD)),
