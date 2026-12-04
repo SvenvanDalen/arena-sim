@@ -4,7 +4,7 @@ use crate::tribute::{Item, Skill, Weapon};
 use crate::world::{Outcome, World};
 
 /// Zoveel uren duurt de strijd om de hoorn.
-const BLOODBATH: u32 = 6;
+const BLOODBATH: u32 = 8;
 
 impl World {
     /// Eén tick: een uur in de arena. Doet niets als de wedstrijd voorbij is.
@@ -19,9 +19,7 @@ impl World {
         self.direct();
         // Willekeurige volgorde, zodat niemand structureel eerst mag slaan.
         let mut order: Vec<usize> = (0..self.tributes.len()).collect();
-        for k in (1..order.len()).rev() {
-            order.swap(k, self.rng.below(k as u32 + 1) as usize);
-        }
+        self.rng.shuffle(&mut order);
         for i in order {
             // Geliefden die als laatsten over zijn, vechten niet meer.
             if !self.tributes[i].alive() || self.outcome() != Outcome::Bezig {
@@ -96,6 +94,10 @@ impl World {
         let mut damage = me.strength as i32 + weapon.map_or(0, Weapon::bonus) + self.rng.below(10) as i32;
         if me.skill == Skill::Vechten {
             damage += 3;
+        }
+        // In de razernij bij de hoorn komen klappen harder aan.
+        if self.tick < BLOODBATH {
+            damage = damage * 13 / 10;
         }
         // Een slaper is weerloos, tenzij iemand van het bondje de wacht houdt.
         let guarded = (0..self.tributes.len()).any(|k| {
@@ -209,15 +211,26 @@ impl World {
         }
         let next = match plan {
             Some(step) => step,
-            None => {
-                let n = me.pos.neighbors()[self.rng.below(4) as usize];
-                self.arena.is_passable(n).then_some(n)
-            }
+            None => self.wander(i),
         };
         if let Some(n) = next {
             self.tributes[i].pos = n;
             self.spring_trap(i);
         }
+    }
+
+    /// Zwerven: meestal rechtdoor, soms een andere kant op, en omdraaien als de weg ophoudt.
+    fn wander(&mut self, i: usize) -> Option<Pos> {
+        let here = self.tributes[i].pos;
+        if self.rng.below(100) < 20 {
+            self.tributes[i].heading = self.rng.below(4) as u8;
+        }
+        let ahead = here.neighbors()[self.tributes[i].heading as usize];
+        if self.arena.is_passable(ahead) && !self.burning(ahead) {
+            return Some(ahead);
+        }
+        self.tributes[i].heading = self.rng.below(4) as u8;
+        None
     }
 
     /// Neemt `item` in gebruik.

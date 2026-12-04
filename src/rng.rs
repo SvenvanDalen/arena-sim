@@ -20,6 +20,22 @@ impl Rng {
             ((self.0 >> 32) % n as u64) as u32
         }
     }
+
+    /// Eén willekeurig element, of None uit een lege lijst.
+    pub fn pick<T: Copy>(&mut self, from: &[T]) -> Option<T> {
+        from.get(self.below(from.len() as u32) as usize).copied()
+    }
+
+    pub fn shuffle<T>(&mut self, list: &mut [T]) {
+        for k in (1..list.len()).rev() {
+            list.swap(k, self.below(k as u32 + 1) as usize);
+        }
+    }
+
+    /// Eigenschap van 1 tot en met 10 waarbij middelmaat vaker voorkomt dan uitersten.
+    pub fn stat(&mut self) -> i32 {
+        1 + self.below(5) as i32 + self.below(6) as i32
+    }
 }
 
 #[cfg(test)]

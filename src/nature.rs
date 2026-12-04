@@ -92,9 +92,20 @@ impl World {
     /// Soms zet iemand die dat kan een val.
     pub(crate) fn set_trap(&mut self, i: usize) {
         let t = &self.tributes[i];
+        let (p, skill) = (t.pos, t.skill);
         let own = self.traps.iter().filter(|(_, o)| *o == i).count();
-        if t.skill == Skill::Vallen && own < 3 && self.rng.below(100) < 6 {
-            let p = self.tributes[i].pos;
+        if skill != Skill::Vallen || own >= 3 || p == self.horn || self.traps.iter().any(|(q, _)| *q == p) {
+            return;
+        }
+        // Slim neergelegd: vooral waar anderen komen drinken of dekking zoeken.
+        let chance = if p.neighbors().iter().any(|&n| self.arena.get(n) == Some(Tile::Water)) {
+            18
+        } else if self.arena.get(p) == Some(Tile::Bos) {
+            6
+        } else {
+            2
+        };
+        if self.rng.below(100) < chance {
             self.traps.push((p, i));
             let text = format!("{} zet een val.", self.tributes[i].name);
             self.note(text);

@@ -1,4 +1,3 @@
-use crate::rng::Rng;
 use std::collections::VecDeque;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +25,17 @@ impl Pos {
         (self.x - o.x).abs() + (self.y - o.y).abs()
     }
 
+    /// Kwadraat van de hemelsbrede afstand, voor cirkels.
+    pub fn dist2(self, o: Pos) -> i32 {
+        (self.x - o.x).pow(2) + (self.y - o.y).pow(2)
+    }
+
+    /// Binnen een cirkel met straal `r` (afgerond op hele tegels).
+    pub fn within(self, o: Pos, r: i32) -> bool {
+        self.dist2(o) <= r * r + r
+    }
+
+    /// Oost, west, zuid, noord.
     pub fn neighbors(self) -> [Pos; 4] {
         let Pos { x, y } = self;
         [
@@ -75,28 +85,6 @@ impl Arena {
     pub fn positions(&self) -> impl Iterator<Item = Pos> {
         let (w, h) = (self.w, self.h);
         (0..h).flat_map(move |y| (0..w).map(move |x| Pos { x, y }))
-    }
-
-    pub fn generate(w: i32, h: i32, rng: &mut Rng) -> Arena {
-        let mut a = Arena::new(w, h);
-        let area = a.w * a.h;
-        for (tile, patches, steps) in [
-            (Tile::Bos, area / 60, 30),
-            (Tile::Water, area / 200, 18),
-            (Tile::Berg, area / 220, 14),
-        ] {
-            for _ in 0..patches.max(1) {
-                let mut p = Pos { x: rng.below(a.w as u32) as i32, y: rng.below(a.h as u32) as i32 };
-                for _ in 0..steps {
-                    a.set(p, tile);
-                    let next = p.neighbors()[rng.below(4) as usize];
-                    if a.get(next).is_some() {
-                        p = next;
-                    }
-                }
-            }
-        }
-        a
     }
 
     pub fn nearest_passable(&self, p: Pos) -> Option<Pos> {

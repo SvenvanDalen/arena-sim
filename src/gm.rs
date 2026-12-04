@@ -81,15 +81,18 @@ impl World {
 
     /// Voor iedereen ligt er iets nodigs bij de hoorn.
     pub fn feast(&mut self) {
-        let mut spots: Vec<Pos> = self.arena.positions().filter(|&p| self.arena.is_passable(p)).collect();
-        spots.sort_by_key(|&p| (p.dist(self.horn), p.y, p.x));
-        spots.truncate(9);
-        for i in self.alive_ids() {
+        let horn = self.horn;
+        let mut spots: Vec<Pos> = self.arena.positions().filter(|&p| !p.within(horn, 1) && self.arena.is_passable(p)).collect();
+        spots.sort_by_key(|&p| (p.dist2(horn), p.y, p.x));
+        spots.truncate(24);
+        self.rng.shuffle(&mut spots);
+        for (k, i) in self.alive_ids().into_iter().enumerate() {
             let item = match self.need(i) {
                 Item::Eten if self.tributes[i].hunger <= 20 => Item::Medicijn,
                 item => item,
             };
-            let p = spots[self.rng.below(spots.len() as u32) as usize];
+            // Ieder pakket een eigen plek rond de hoorn.
+            let p = spots.get(k % spots.len().max(1)).copied().unwrap_or(horn);
             self.items.push((p, item));
             let t = &self.tributes[i];
             let want = t.bold || t.wounded || t.hunger > 40 || t.weapon.is_none();
@@ -107,46 +110,86 @@ impl World {
     /// De spelmaker grijpt zelf in als het te lang rustig blijft.
     pub(crate) fn direct(&mut self) {
         if self.hour() == 6 {
-            let weather = match self.rng.below(10) {
-                0..=6 => Weather::Helder,
-                7 => Weather::Regen,
-                8 => Weather::Hitte,
-                _ => Weather::Vorst,
-            };
+            let weather = self.forecast();
             self.set_weather(weather);
+            // De wind draait hooguit een kwartslag per dag.
+            if self.rng.below(100) < 40 {
+                self.wind = ((self.wind + 2) % 4) ^ (self.rng.below(2) as usize);
+            }
         }
         if self.hour() != 12 || self.living() <= 2 || self.tick < self.last_death + BOREDOM {
             return;
         }
         self.last_death = self.tick;
-        let ids = self.alive_ids();
-        let target = self.tributes[ids[self.rng.below(ids.len() as u32) as usize]].pos;
-        match self.rng.below(3) {
+        let target = self.loner();
+        // Nooit twee keer dezelfde ingreep achter elkaar.
+        let event = match self.last_event {
+            Some(last) => (last + 1 + self.rng.below(2)) % 3,
+            None => self.rng.below(3),
+        };
+        self.last_event = Some(event);
+        match event {
             0 => self.feast(),
             1 => {
-                let near = self
-                    .arena
-                    .positions()
-                    .filter(|&p| self.arena.is_passable(p) && p.dist(target) >= 4)
-                    .min_by_key(|&p| p.dist(target));
-                if let Some(p) = near {
+                if let Some(p) = self.behind(target, 4, 6, |_| true) {
                     self.release_mutt(p);
                 }
             }
-            _ => {
-                let wood = self
-                    .arena
-                    .positions()
-                    .filter(|&p| self.arena.get(p) == Some(Tile::Bos))
-                    .min_by_key(|&p| p.dist(target));
-                match wood {
-                    Some(p) => {
-                        self.start_fire(p);
-                    }
-                    None => self.feast(),
+            _ => match self.behind(target, 2, 5, |t| t == Tile::Bos) {
+                Some(p) => {
+                    self.start_fire(p);
                 }
-            }
+                None => self.feast(),
+            },
         }
+    }
+
+    /// Het weer van vandaag hangt af van dat van gisteren: het houdt vaak aan, en hitte
+    /// slaat niet in één nacht om in vorst.
+    fn forecast(&mut self) -> Weather {
+        // Kansen op helder, regen, hitte en vorst.
+        let odds: [u32; 4] = match self.weather {
+            Weather::Helder => [70, 12, 10, 8],
+            Weather::Regen => [55, 35, 0, 10],
+            Weather::Hitte => [45, 20, 35, 0],
+            Weather::Vorst => [55, 15, 0, 30],
+        };
+        let mut roll = self.rng.below(100);
+        for (weather, chance) in [Weather::Helder, Weather::Regen, Weather::Hitte, Weather::Vorst].into_iter().zip(odds) {
+            if roll < chance {
+                return weather;
+            }
+            roll -= chance;
+        }
+        Weather::Helder
+    }
+
+    /// Plek van wie het verst van alle tegenstanders is; die houdt het spel het meest op.
+    fn loner(&self) -> Pos {
+        let ids = self.alive_ids();
+        let gap = |i: usize| {
+            ids.iter()
+                .filter(|&&j| j != i && !self.allied(i, j))
+                .map(|&j| self.tributes[i].pos.dist(self.tributes[j].pos))
+                .min()
+                .unwrap_or(0)
+        };
+        ids.iter().copied().max_by_key(|&i| gap(i)).map_or(self.horn, |i| self.tributes[i].pos)
+    }
+
+    /// Een begaanbare plek op `near` tot `far` van `target`, liefst aan de kant van de rand,
+    /// zodat wie vlucht naar het midden en de anderen toe gaat.
+    fn behind(&mut self, target: Pos, near: i32, far: i32, suits: impl Fn(Tile) -> bool) -> Option<Pos> {
+        let horn = self.horn;
+        let fits: Vec<Pos> = self
+            .arena
+            .positions()
+            .filter(|&p| (near..=far).contains(&p.dist(target)))
+            .filter(|&p| self.arena.get(p).is_some_and(|t| t.passable() && suits(t)) && !self.burning(p))
+            .filter(|&p| self.tributes.iter().all(|t| !t.alive() || t.pos.dist(p) >= near))
+            .collect();
+        let outer: Vec<Pos> = fits.iter().copied().filter(|p| p.dist(horn) > target.dist(horn)).collect();
+        self.rng.pick(if outer.is_empty() { &fits } else { &outer })
     }
 
     /// Beesten jagen op de dichtstbijzijnde deelnemer.
@@ -193,10 +236,16 @@ impl World {
 
     /// Laat het vuur overslaan en uitbranden. Uitgebrand bos wordt veld.
     pub(crate) fn burn(&mut self) {
-        let spread = if self.weather == Weather::Regen { 8 } else { 30 };
+        let damp = if self.weather == Weather::Regen { 4 } else { 1 };
         let mut new = Vec::new();
         for k in 0..self.fires.len() {
-            for n in self.fires[k].0.neighbors() {
+            for (side, n) in self.fires[k].0.neighbors().into_iter().enumerate() {
+                // Met de wind mee gaat het hard, ertegenin nauwelijks.
+                let spread = match side {
+                    s if s == self.wind => 55,
+                    s if s == self.wind ^ 1 => 10,
+                    _ => 28,
+                } / damp;
                 if self.arena.get(n) == Some(Tile::Bos)
                     && !self.burning(n)
                     && !new.contains(&n)
@@ -321,6 +370,46 @@ mod tests {
             w.step();
         }
         assert!(w.tributes[0].hp < 100);
+    }
+
+    #[test]
+    fn weer_springt_niet_van_hitte_naar_vorst() {
+        let mut w = leeg();
+        for _ in 0..200 {
+            w.weather = Weather::Hitte;
+            assert_ne!(w.forecast(), Weather::Vorst);
+            w.weather = Weather::Vorst;
+            assert_ne!(w.forecast(), Weather::Hitte);
+        }
+    }
+
+    #[test]
+    fn beest_verschijnt_achter_de_eenling() {
+        let mut w = leeg();
+        let target = Pos { x: 14, y: 10 };
+        for _ in 0..30 {
+            let p = w.behind(target, 4, 6, |_| true).unwrap();
+            assert!((4..=6).contains(&p.dist(target)));
+            assert!(p.dist(w.horn) > target.dist(w.horn));
+        }
+    }
+
+    #[test]
+    fn vuur_volgt_de_wind() {
+        let (mut mee, mut tegen) = (0, 0);
+        for seed in 0..100 {
+            let mut w = leeg();
+            w.rng = crate::rng::Rng::new(seed);
+            w.wind = 0;
+            for x in 4..=6 {
+                w.paint(Pos { x, y: 3 }, Tile::Bos);
+            }
+            w.start_fire(Pos { x: 5, y: 3 });
+            w.burn();
+            mee += w.burning(Pos { x: 6, y: 3 }) as u32;
+            tegen += w.burning(Pos { x: 4, y: 3 }) as u32;
+        }
+        assert!(mee > 2 * tegen, "{mee} tegen {tegen}");
     }
 
     #[test]

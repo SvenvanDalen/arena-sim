@@ -54,7 +54,7 @@ Open daarna <http://localhost:8000>.
 ## Het spel
 
 - Twaalf districten leveren elk een meisje en een jongen van 12 t/m 18 (bij 24 deelnemers). Voor de gong zijn er de loting, vrijwilligers, trainingscijfers en interviews.
-- Iedereen start in een kring om de hoorn des overvloeds. De eerste uren zijn het bloedbad.
+- Iedereen start op gelijke afstanden in een kring om de hoorn des overvloeds; wie waar staat, wordt geloot. De eerste uren zijn het bloedbad.
 - Deelnemers eten, drinken, slapen en lopen wonden, infecties, vergiftiging en kou op. Ze zetten vallen, verschuilen zich en gebruiken de vaardigheid van hun district.
 - Bondjes, de beroepsgroep, verraad en wraak. Twee geliefden uit hetzelfde district kunnen samen winnen.
 - Sponsors sturen parachutes aan wie indruk maakt. Bij verveling grijpt de spelmaker in.
@@ -62,6 +62,14 @@ Open daarna <http://localhost:8000>.
 - Na dertig dagen sluit de arena, zodat elke wedstrijd eindigt.
 
 Namen en personages uit de boeken zitten er niet in.
+
+## Wat er gegenereerd wordt
+
+- **Terrein** (`src/terrain.rs`): een open vlakte in het midden, bergen vooral aan de rand, meren, bos in plukken en op grotere kaarten een rivier met voorden. Alle begaanbare grond hangt aan elkaar.
+- **Voorraden** (`src/layout.rs`): de beste wapens het dichtst bij de hoorn; verder weg alleen eenvoudig spul, verspreid over de arena.
+- **Deelnemers**: middelmaat komt vaker voor dan uitersten, leeftijd en district tellen mee, en niemand is in alles hopeloos.
+- **Weer**: houdt vaak een paar dagen aan; hitte slaat niet in één nacht om in vorst. Bosbrand volgt de wind.
+- **Ingrepen bij verveling**: gericht op wie zich het verst afzondert, nooit twee keer dezelfde achter elkaar; beesten en vuur komen van de buitenkant.
 
 ## Op de kaart
 
