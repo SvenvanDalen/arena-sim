@@ -1,10 +1,12 @@
 //! Toestand van het scherm: opzetfase, lopende wedstrijd en bediening. Zonder tekenwerk.
 
 use arena_sim::arena::{Arena, Pos, Tile};
+use arena_sim::brain::Brain;
 use arena_sim::gm::Weather;
 use arena_sim::rng::Rng;
 use arena_sim::tribute::default_names;
 use arena_sim::world::{Settings, World};
+use std::sync::Arc;
 
 /// Ticks per seconde bij snelheid 1×.
 const TICKS_PER_SECOND: f32 = 4.0;
@@ -23,6 +25,8 @@ pub struct App {
     pub width: i32,
     pub height: i32,
     pub tool: Tool,
+    /// Deelnemers denken met het getrainde netwerk in plaats van met de vaste regels.
+    pub learning: bool,
     pub paused: bool,
     pub speed: u32,
     pub error: Option<String>,
@@ -49,6 +53,7 @@ impl App {
             width,
             height,
             tool: Tool::Tegel(Tile::Bos),
+            learning: false,
             paused: false,
             speed: 1,
             error: None,
@@ -115,6 +120,9 @@ impl App {
             t.name = if name.is_empty() { names[i].to_string() } else { name.to_string() };
         }
         let mut world = self.preview.clone();
+        if self.learning {
+            world.use_brain(Arc::new(Brain::trained()));
+        }
         world.begin();
         self.running = Some(world);
         self.paused = false;
@@ -295,6 +303,19 @@ mod tests {
         assert_eq!(app.world().weather, Weather::Vorst);
         app.reset();
         assert_eq!(app.tool, Tool::Tegel(Tile::Bos));
+    }
+
+    #[test]
+    fn machine_learning_geeft_alle_deelnemers_een_brein() {
+        let mut app = App::new();
+        app.start();
+        assert!(app.world().tributes.iter().all(|t| t.mind.is_none()));
+        app.reset();
+        app.learning = true;
+        app.start();
+        assert!(app.world().tributes.iter().all(|t| t.mind.is_some()));
+        app.reset();
+        assert!(app.world().tributes.iter().all(|t| t.mind.is_none()), "de opzet blijft zonder brein");
     }
 
     #[test]

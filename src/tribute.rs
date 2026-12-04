@@ -1,4 +1,6 @@
 use crate::arena::Pos;
+use crate::brain::Brain;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Weapon {
@@ -148,6 +150,8 @@ pub struct Tribute {
     pub kills: u32,
     /// Looprichting bij het zwerven, als index in `Pos::neighbors`.
     pub heading: u8,
+    /// Met een brein beslist het neurale netwerk; zonder gelden de vaste regels.
+    pub mind: Option<Arc<Brain>>,
     pub pos: Pos,
 }
 

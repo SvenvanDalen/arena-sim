@@ -1,10 +1,11 @@
 use crate::arena::{Pos, Tile};
+use crate::mind::Reaction;
 use crate::nature::CLOSING;
 use crate::tribute::{Item, Skill, Weapon};
 use crate::world::{Outcome, World};
 
 /// Zoveel uren duurt de strijd om de hoorn.
-const BLOODBATH: u32 = 8;
+pub(crate) const BLOODBATH: u32 = 8;
 
 impl World {
     /// Eén tick: een uur in de arena. Doet niets als de wedstrijd voorbij is.
@@ -69,6 +70,10 @@ impl World {
             .min_by_key(|&j| me.pos.dist(self.tributes[j].pos));
         let Some(j) = target else { return false };
 
+        if let Some(reaction) = self.choose_reaction(i, j) {
+            return self.react(i, j, reaction);
+        }
+        let me = &self.tributes[i];
         if me.hp < 30 && self.flee(i, self.tributes[j].pos) {
             return true;
         }
@@ -84,6 +89,23 @@ impl World {
             return self.flee(i, threat);
         }
         self.strike(i, j);
+        true
+    }
+
+    /// Voert de keuze van een brein uit. Geeft true als dat de beurt kostte.
+    fn react(&mut self, i: usize, j: usize, reaction: Reaction) -> bool {
+        match reaction {
+            Reaction::Aanvallen => self.strike(i, j),
+            // In het nauw gedreven slaat ook een vluchter terug.
+            Reaction::Vluchten => {
+                let threat = self.tributes[j].pos;
+                if !self.flee(i, threat) {
+                    self.strike(i, j);
+                }
+            }
+            Reaction::Bondje => return self.try_bond(i, j),
+            Reaction::Negeren => return false,
+        }
         true
     }
 
@@ -141,11 +163,11 @@ impl World {
         }
     }
 
-    fn near_water(&self, p: Pos) -> bool {
+    pub(crate) fn near_water(&self, p: Pos) -> bool {
         p.neighbors().iter().any(|&n| self.arena.get(n) == Some(Tile::Water))
     }
 
-    fn wants(&self, i: usize, item: Item) -> bool {
+    pub(crate) fn wants(&self, i: usize, item: Item) -> bool {
         let t = &self.tributes[i];
         match item {
             Item::Wapen(w) => t.weapon.is_none_or(|own| w.rank() > own.rank()),
@@ -156,12 +178,12 @@ impl World {
     }
 
     fn walk(&mut self, i: usize) {
-        if !self.tributes[i].alive() {
+        if !self.tributes[i].alive() || self.think_and_walk(i) {
             return;
         }
         let me = self.tributes[i].clone();
         let has = |p: Pos, f: &dyn Fn(Item) -> bool| self.items.iter().any(|&(q, it)| q == p && f(it));
-        let sight = (3 + me.smarts as i32 / 2) / if self.night() { 2 } else { 1 };
+        let sight = self.sight(i);
         let water = |p: Pos| self.near_water(p) || has(p, &|it| it == Item::Water);
         let food = |p: Pos| self.arena.get(p) == Some(Tile::Bos) || has(p, &|it| it == Item::Eten);
         let loot = |p: Pos| me.pos.dist(p) <= sight && has(p, &|it| self.wants(i, it));
@@ -220,7 +242,7 @@ impl World {
     }
 
     /// Zwerven: meestal rechtdoor, soms een andere kant op, en omdraaien als de weg ophoudt.
-    fn wander(&mut self, i: usize) -> Option<Pos> {
+    pub(crate) fn wander(&mut self, i: usize) -> Option<Pos> {
         let here = self.tributes[i].pos;
         if self.rng.below(100) < 20 {
             self.tributes[i].heading = self.rng.below(4) as u8;

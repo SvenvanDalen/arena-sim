@@ -1,8 +1,10 @@
 use crate::arena::{Arena, Pos, Tile};
+use crate::brain::Brain;
 use crate::gm::{Mutt, Weather};
 use crate::layout::{horn_spot, pedestals};
 use crate::rng::Rng;
 use crate::tribute::{career_district, default_names, Item, Skill, Tribute, Weapon};
+use std::sync::Arc;
 
 /// De wedstrijd begint om acht uur 's ochtends.
 const START_HOUR: u32 = 8;
@@ -126,6 +128,7 @@ impl World {
                     bold: career || rng.below(100) < 30,
                     kills: 0,
                     heading: rng.below(4) as u8,
+                    mind: None,
                     pos,
                 }
             })
@@ -175,6 +178,13 @@ impl World {
             self.note(text);
         }
         self.note("De gong klinkt. Laat het spel beginnen!".to_string());
+    }
+
+    /// Laat alle deelnemers met dit brein denken in plaats van volgens de vaste regels.
+    pub fn use_brain(&mut self, brain: Arc<Brain>) {
+        for t in &mut self.tributes {
+            t.mind = Some(brain.clone());
+        }
     }
 
     pub(crate) fn random_weapon(&mut self) -> Weapon {

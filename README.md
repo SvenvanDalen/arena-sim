@@ -33,6 +33,7 @@ Open daarna <http://localhost:8000>.
 | Andere kaart | **Nieuwe kaart** |
 | Tekenen | Kies **Veld**, **Bos**, **Water** of **Berg** en klik of sleep op de kaart |
 | Deelnemers aanpassen | Naam typen; kracht, snelheid en slimheid (1 t/m 10) verslepen. Houd de muis op het district voor leeftijd en vaardigheid |
+| Slimheid | **Vaste regels** of **Machine learning** (zie hieronder) |
 | Beginnen | **Start** |
 
 ### Tijdens de wedstrijd
@@ -62,6 +63,19 @@ Open daarna <http://localhost:8000>.
 - Na dertig dagen sluit de arena, zodat elke wedstrijd eindigt.
 
 Namen en personages uit de boeken zitten er niet in.
+
+## Machine learning
+
+Kies bij **Slimheid** voor **Machine learning** en iedere deelnemer denkt met een klein neuraal netwerk (`src/brain.rs`). Het ziet onder meer honger, dorst, wonden, wapens en wat er binnen zicht is, en kiest zelf waar het heen gaat (water, eten, spullen, de hoorn, jagen, mijden, de bondgenoot, zwerven of wachten) en wat het met een tegenstander doet (aanvallen, vluchten, een bondje voorstellen of negeren). Het bloedbad, de laatste fase na dertig dagen, de route erheen, slapen en vluchten voor vuur gaan volgens de vaste regels.
+
+Niemand heeft het netwerk verteld wat slim is: het is geleerd door honderdduizenden wedstrijden te spelen. Op 1000 nieuwe wedstrijden met half netwerk en half vaste regels won het netwerk er 661 en de regels 338. Met alleen netwerken duurt een wedstrijd langer: de mediaan is ongeveer 26 dagen tegen 12 met de regels.
+
+Opnieuw trainen (duurt op 16 kernen ongeveer een kwartier en overschrijft `src/brein.txt`), of alleen meten:
+
+```
+cargo run --release --example leer -- 150
+cargo run --release --example leer -- meet
+```
 
 ## Wat er gegenereerd wordt
 
